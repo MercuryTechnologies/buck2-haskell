@@ -397,14 +397,19 @@ haskell_haddock(
 )
 
 # =============================================================================
-# Expected-failure tests (shell script)
+# Expected-failure tests
 # =============================================================================
-# This test builds targets from expected_failures/ that are expected to fail,
-# and verifies that the error messages match.  The sh_test itself succeeds
-# when all expected failures produce the right errors.
-sh_test(
+# Builds the targets of //expected_failures, which must fail, and checks their
+# messages. See ExpectedFailuresTest.hs.
+haskell_test(
     name = "test_expected_failures",
-    test = "test_expected_failures.sh",
+    srcs = ["ExpectedFailuresTest.hs"],
+    labels = ["buck2_run_from_project_root"],
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    allow_worker = False,
 )
 
 # =============================================================================
