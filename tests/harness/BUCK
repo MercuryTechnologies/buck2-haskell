@@ -34,3 +34,12 @@ haskell_test(
     ],
     allow_worker = False,
 )
+
+# The source of the GHCi tests, one per GHCi target, which differ in their args.
+# See GhciTest.hs.
+export_file(
+    name = "ghci_test_src",
+    src = "GhciTest.hs",
+    out = "Main.hs",
+    visibility = ["//tests/..."],
+)

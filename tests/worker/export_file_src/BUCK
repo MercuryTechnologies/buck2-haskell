@@ -3,6 +3,7 @@ load(
     "haskell_binary",
     "haskell_ghci_global",
     "haskell_library",
+    "haskell_test",
 )
 
 # Regression coverage for `compute_source_module_paths` case 3 with a *target*
@@ -51,9 +52,19 @@ haskell_ghci_global(
     deps = [":lib"],
 )
 
-sh_test(
+# Runs the GHCi target with buck2 from the project root, and looks for a line
+# in its output. See //tests/harness:GhciTest.hs.
+haskell_test(
     name = "test_ghci",
-    test = "test_ghci.sh",
+    srcs = ["//tests/harness:ghci_test_src"],
+    args = [
+        "buck2-haskell//tests/worker/export_file_src:ghci",
+        "Rooted, after: Hello from Exported.Leaf",
+        "--stdin",
+        ":load buck2-haskell/tests/worker/export_file_src/src/Root.hs\nputStrLn rooted\n:quit\n",
+        "--",
+        "-v0",
+    ],
     labels = ["buck2_run_from_project_root"],
     env = {
         "GHC_VERSION_MODIFIER": select({
@@ -61,4 +72,9 @@ sh_test(
             "root//constraints/ghc:ghc_version[ghc914]": "ghc914",
         }),
     },
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    _worker = "toolchains//:persistent_worker",
 )

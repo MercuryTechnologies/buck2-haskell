@@ -3,6 +3,7 @@ load(
     "haskell_binary",
     "haskell_ghci",
     "haskell_library",
+    "haskell_test",
 )
 
 # Regression coverage for 8f47eb98: a sub-package whose BUCK lives at a deep
@@ -48,9 +49,22 @@ haskell_ghci(
     ],
 )
 
-sh_test(
+# Runs the GHCi target with buck2 from the project root, and looks for a line
+# in its output. See //tests/harness:GhciTest.hs.
+haskell_test(
     name = "test_ghci",
-    test = "test_ghci.sh",
+    srcs = ["//tests/harness:ghci_test_src"],
+    args = [
+        "buck2-haskell//tests/no-worker/build_tests/module_prefix_deep/Acme/Foo/Bar:ghci",
+        "Goodbye, after: Hello from Acme.Foo.Bar.Lib",
+        "--",
+        "-e",
+        ":set -v0",
+        "-e",
+        "putStrLn Acme.Foo.Bar.Lib.greeting",
+        "-e",
+        "putStrLn Acme.Foo.Bar.Other.farewell",
+    ],
     labels = ["buck2_run_from_project_root"],
     env = {
         "GHC_VERSION_MODIFIER": select({
@@ -58,4 +72,9 @@ sh_test(
             "root//constraints/ghc:ghc_version[ghc914]": "ghc914",
         }),
     },
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    _worker = "toolchains//:persistent_worker",
 )
