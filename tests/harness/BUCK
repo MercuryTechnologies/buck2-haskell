@@ -1,0 +1,36 @@
+load(
+    "@buck2-haskell//:defs.bzl",
+    "haskell_library",
+    "haskell_test",
+)
+
+# The harness of the tests that drive buck2 themselves: running buck2 and reading
+# all of its output, parsing what it reports, editing and restoring source files,
+# and PASS and FAIL lines. Built without the worker, so that a change to the
+# worker does not break the harness of every such test.
+haskell_library(
+    name = "harness",
+    srcs = [
+        "Harness/Buck.hs",
+        "Harness/Check.hs",
+        "Harness/Files.hs",
+    ],
+    deps = [
+        "//tests:base",
+        "//tests:containers",
+        "//tests:process",
+    ],
+    visibility = ["//tests/..."],
+    allow_worker = False,
+)
+
+haskell_test(
+    name = "test_harness",
+    srcs = ["HarnessTest.hs"],
+    deps = [
+        ":harness",
+        "//tests:base",
+        "//tests:containers",
+    ],
+    allow_worker = False,
+)
