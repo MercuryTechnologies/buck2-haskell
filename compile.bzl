@@ -148,7 +148,8 @@ def _modules_by_name(
         suffix: str,
         module_prefix: str | None,
         is_haskell_binary: bool,
-        src_main: Artifact | None) -> dict[str, HaskellModule]:
+        src_main: Artifact | None,
+        is_interp: bool) -> dict[str, HaskellModule]:
     modules = {}
     predefined_name_map = {}
 
@@ -200,8 +201,11 @@ def _modules_by_name(
         interface = ctx.actions.declare_output("mod-" + suffix, interface_path)
         interfaces = [interface]
 
-        object = ctx.actions.declare_output("mod-" + suffix, object_path)
-        objects = [object]
+        if is_interp:
+            objects = []
+        else:
+            object = ctx.actions.declare_output("mod-" + suffix, object_path)
+            objects = [object]
 
         hie_file = ctx.actions.declare_output("mod-" + suffix, hie_path)
         hie_files = [hie_file]
@@ -878,6 +882,7 @@ def _common_compile_module_args(
         package_env_args = package_env_args,
         target_deps_args = target_deps_args,
         toolchain_package_db = toolchain_package_db,
+        is_interp = arg.is_interp,
     )
 
 # Arguments for `ghc_wrapper` or the worker needed in both modes.
@@ -1518,7 +1523,9 @@ def compile(
         incremental: bool,
         is_haskell_binary: bool,
         src_main: Artifact | None,
-        plugin_params: PluginParams) -> CompileResultInfo:
+        plugin_params: PluginParams,
+        is_interp: bool = False,
+        extra_srcs: list = []) -> CompileResultInfo:
     artifact_suffix = get_artifact_suffix(link_style, enable_profiling)
 
     haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo]
@@ -1528,7 +1535,7 @@ def compile(
 
     modules = _modules_by_name(
         ctx,
-        sources = ctx.attrs.srcs,
+        sources = ctx.attrs.srcs + extra_srcs,
         is_worker_execute = is_worker_execute,
         link_style = link_style,
         enable_profiling = enable_profiling,
@@ -1536,6 +1543,7 @@ def compile(
         module_prefix = ctx.attrs.module_prefix,
         is_haskell_binary = is_haskell_binary,
         src_main = src_main,
+        is_interp = is_interp,
     )
 
     interfaces = [interface for module in modules.values() for interface in module.interfaces]
@@ -1640,6 +1648,7 @@ def compile(
             is_worker_execute = is_worker_execute,
             allow_cache_upload = ctx.attrs.allow_cache_upload,
             link_group_libs = attr_deps_haskell_link_group_infos(ctx, link_style),
+            is_interp = is_interp,
             plugin_params = plugin_params,
         ),
     ))

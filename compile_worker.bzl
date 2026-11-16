@@ -78,7 +78,7 @@ def compile_make_args(
         module: HaskellModule,
         outputs: ArtifactOutputMap,
         md_file: Artifact) -> cmd_args:
-    return cmd_args(
+    args = cmd_args(
         "--unit",
         common_args.pkgname,
         "--module",
@@ -92,6 +92,9 @@ def compile_make_args(
             module.source,
         ],
     )
+    if common_args.is_interp:
+        args.add("--interp")
+    return args
 
 def worker_metadata_ghc_args(
         actions: AnalysisActions,

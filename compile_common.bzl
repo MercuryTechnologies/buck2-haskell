@@ -66,6 +66,11 @@ def _compiled_module_reduce_as_packagedb_deps(children: list[dict[Artifact, None
         result.update(child)
     return result
 
+# The module and package of each transitive dependency, for the worker to
+# restore before an evaluation.
+def _compiled_module_json_as_dep_modules(mod: CompiledModuleInfo) -> struct:
+    return struct(name = mod.name, package = mod.package)
+
 CompiledModuleTSet = transitive_set(
     args_projections = {
         "abi": _compiled_module_project_as_abi,
@@ -75,6 +80,9 @@ CompiledModuleTSet = transitive_set(
     },
     reductions = {
         "packagedb_deps": _compiled_module_reduce_as_packagedb_deps,
+    },
+    json_projections = {
+        "dep_modules": _compiled_module_json_as_dep_modules,
     },
 )
 
@@ -142,6 +150,7 @@ CommonCompileModuleArgs = record(
     package_env_args = field(cmd_args),
     target_deps_args = field(cmd_args),
     toolchain_package_db = field(dict[str, HaskellToolchainPackageDbTSet]),
+    is_interp = field(bool),
 )
 
 # This _should_ be `tuple[Artifact, ResolvedDynamicValue]`, but:
@@ -290,4 +299,5 @@ DynamicDoCompileOptions = record(
     allow_cache_upload = bool,
     link_group_libs = list[HaskellLinkGroupInfo],
     plugin_params = PluginParams,
+    is_interp = field(bool, default = False),
 )

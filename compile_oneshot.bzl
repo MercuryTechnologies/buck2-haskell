@@ -175,6 +175,9 @@ def compile_oneshot_args(
 
     args.add(cmd_args(package_deps, prepend = "-package"))
 
+    if common_args.is_interp:
+        args.add("--interp")
+
     args.add(module.source)
     return args
 

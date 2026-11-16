@@ -1,0 +1,38 @@
+load(
+    "@buck2-haskell//:defs.bzl",
+    "haskell_eval_test",
+    "haskell_library",
+)
+
+haskell_library(
+    name = "lib",
+    srcs = ["Lib.hs"],
+    deps = ["//tests:base"],
+    _worker = "toolchains//:persistent_worker",
+)
+
+# The expression runs in EvalTest's context, from bytecode in the worker.
+haskell_eval_test(
+    name = "eval_io",
+    srcs = ["EvalTest.hs"],
+    expr = "run",
+    modname = "EvalTest",
+    deps = [
+        ":lib",
+        "//tests:base",
+    ],
+    _worker = "toolchains//:persistent_worker",
+)
+
+haskell_eval_test(
+    name = "eval_counts",
+    srcs = ["EvalTest.hs"],
+    expr = "counts",
+    modname = "EvalTest",
+    count_failures = True,
+    deps = [
+        ":lib",
+        "//tests:base",
+    ],
+    _worker = "toolchains//:persistent_worker",
+)
