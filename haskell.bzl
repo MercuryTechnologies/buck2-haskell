@@ -988,7 +988,7 @@ def _build_haskell_lib(
     else:  # static flavours
         # TODO: avoid making an archive for a single object, like cxx does
         # (but would that work with Template Haskell?)
-        objs = [o for o in compiled.objects if o.extension != ".dyn_o"]
+        objs = [o for o in compiled.objects if o.extension != ".dyn_o"] + ctx.attrs.objects
 
         if objs:
             hidden = compiled.interfaces + \

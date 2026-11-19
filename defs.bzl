@@ -517,6 +517,12 @@ haskell_library = rule(
             "labels": attrs.list(attrs.string(), default = []),
             "licenses": attrs.list(attrs.source(), default = []),
             "linker_flags": attrs.list(attrs.arg(), default = []),
+            "objects": attrs.list(attrs.source(), default = [], doc = """
+                Objects compiled elsewhere, put into the library's static
+                archive with its modules' objects, as Cabal does with the
+                objects of a package's C and Cmm sources. Static link styles
+                only: a shared library would need objects of its own.
+            """),
             "platform": attrs.option(attrs.string(), default = None),
             "platform_linker_flags": attrs.list(attrs.tuple(attrs.regex(), attrs.list(attrs.arg())), default = []),
             "use_same_package_name": attrs.bool(default = False),

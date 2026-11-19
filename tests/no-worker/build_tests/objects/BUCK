@@ -1,0 +1,33 @@
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library")
+
+# A C object compiled elsewhere, put in the library's static archive by
+# `objects`, as Cabal puts the objects of a package's c-sources.
+native.cxx_library(
+    name = "triple_c",
+    srcs = ["triple.c"],
+    preferred_linkage = "static",
+)
+
+haskell_library(
+    name = "lib",
+    srcs = ["Triple.hs"],
+    objects = [":triple_c[objects][triple.c.pic.o]"],
+    deps = ["//tests:base"],
+    allow_worker = False,
+)
+
+haskell_binary(
+    name = "bin",
+    srcs = ["Main.hs"],
+    link_style = "static",
+    deps = [
+        ":lib",
+        "//tests:base",
+    ],
+    allow_worker = False,
+)
+
+sh_test(
+    name = "test_bin",
+    test = ":bin",
+)
