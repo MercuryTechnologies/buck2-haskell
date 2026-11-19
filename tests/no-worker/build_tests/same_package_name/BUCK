@@ -1,0 +1,27 @@
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library")
+
+# A library named by its target, linked by binaries of both link styles:
+# GHC's dynamic way rejects a library name of hs-libraries without HS.
+haskell_library(
+    name = "same-name",
+    srcs = ["Answer.hs"],
+    use_same_package_name = True,
+    deps = ["//tests:base"],
+    allow_worker = False,
+)
+
+[haskell_binary(
+    name = "bin_" + link_style,
+    srcs = ["Main.hs"],
+    link_style = link_style,
+    deps = [
+        ":same-name",
+        "//tests:base",
+    ],
+    allow_worker = False,
+) for link_style in ["shared", "static"]]
+
+[sh_test(
+    name = "test_bin_" + link_style,
+    test = ":bin_" + link_style,
+) for link_style in ["shared", "static"]]

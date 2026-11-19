@@ -396,8 +396,11 @@ def make_haskell_names_from_label(
         use_same_package_name: bool,
     ) -> (str, str):
     if use_same_package_name:
-        libname = label.name
-        pkgname = libname
+        pkgname = label.name
+
+        # HS, as Cabal names a library: GHC's dynamic way takes a library
+        # name of hs-libraries without it for a C library, and fails.
+        libname = "HS" + pkgname
     else:
         libprefix = repr(label.path).replace("//", "_").replace("/", "_")
 
