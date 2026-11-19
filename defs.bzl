@@ -535,6 +535,10 @@ haskell_library = rule(
             "platform": attrs.option(attrs.string(), default = None),
             "platform_linker_flags": attrs.list(attrs.tuple(attrs.regex(), attrs.list(attrs.arg())), default = []),
             "use_same_package_name": attrs.bool(default = False),
+            "version": attrs.string(default = "1.0.0", doc = """
+                The version of the library's package. GHC defines the
+                MIN_VERSION_<name> macros of a dependent from it.
+            """),
             "allow_worker": _allow_worker_attr(),
             "no_default_info": attrs.bool(default = False),
 

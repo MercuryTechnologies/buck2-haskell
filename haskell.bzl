@@ -453,6 +453,7 @@ _WritePackageConfOptions = record(
     srcs = list[typing.Any],
     strip_prefix = list[str],
     reexported_modules = dict[str, str],
+    version = str,
     haskell_toolchain = HaskellToolchainInfo,
     registerer = RunInfo,
     extra_libs = list[Artifact],
@@ -501,7 +502,7 @@ def _write_package_conf_impl(
 
     conf = cmd_args(
         "name: " + arg.pkgname,
-        "version: 1.0.0",
+        "version: " + arg.version,
         "id: " + arg.pkgname,
         "key: " + arg.pkgname,
         "exposed: False",
@@ -656,6 +657,7 @@ def _make_package(
         srcs = ctx.attrs.srcs,
         strip_prefix = ctx.attrs.strip_prefix,
         reexported_modules = ctx.attrs.reexported_modules,
+        version = ctx.attrs.version,
         haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo],
         registerer = ctx.attrs._ghc_pkg_registerer[RunInfo],
         extra_libs = extra_lib_info.extra_libs,
@@ -1114,7 +1116,7 @@ def _build_haskell_lib(
         hie_files = hie_artifacts,
         stub_dirs = stub_dirs,
         libs = all_libs,
-        version = "1.0.0",
+        version = ctx.attrs.version,
         is_prebuilt = False,
         profiling_enabled = enable_profiling,
         reexported_modules = ctx.attrs.reexported_modules,

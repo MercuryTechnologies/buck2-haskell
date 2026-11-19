@@ -1,0 +1,28 @@
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library")
+
+# A library of a version of its own, which GHC's MIN_VERSION macros of a
+# dependent see: Main does not compile at another version.
+haskell_library(
+    name = "versioned-lib",
+    srcs = ["Versioned.hs"],
+    use_same_package_name = True,
+    version = "2.3.4",
+    deps = ["//tests:base"],
+    allow_worker = False,
+)
+
+haskell_binary(
+    name = "bin",
+    srcs = ["Main.hs"],
+    link_style = "static",
+    deps = [
+        ":versioned-lib",
+        "//tests:base",
+    ],
+    allow_worker = False,
+)
+
+sh_test(
+    name = "test_bin",
+    test = ":bin",
+)
