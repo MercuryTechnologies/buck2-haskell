@@ -1,0 +1,43 @@
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library")
+
+# A module of one package, re-exported by another under a name of its
+# own, as ghc-prim re-exports the modules of ghc-internal.
+haskell_library(
+    name = "reexport-orig",
+    srcs = ["orig/Orig/Greeting.hs"],
+    strip_prefix = ["orig"],
+    use_same_package_name = True,
+    deps = ["//tests:base"],
+    allow_worker = False,
+)
+
+haskell_library(
+    name = "shim",
+    srcs = ["shim/Shim.hs"],
+    reexported_modules = {"Greeting": "reexport-orig:Orig.Greeting"},
+    strip_prefix = ["shim"],
+    deps = [
+        ":reexport-orig",
+        "//tests:base",
+    ],
+    allow_worker = False,
+)
+
+# Main imports Greeting through shim. GHC names the module by the
+# package that defines it, so the binary depends on that package too.
+[haskell_binary(
+    name = "bin_" + link_style,
+    srcs = ["Main.hs"],
+    link_style = link_style,
+    deps = [
+        ":reexport-orig",
+        ":shim",
+        "//tests:base",
+    ],
+    allow_worker = False,
+) for link_style in ["shared", "static"]]
+
+[sh_test(
+    name = "test_bin_" + link_style,
+    test = ":bin_" + link_style,
+) for link_style in ["shared", "static"]]

@@ -710,6 +710,38 @@ def _common_compile_wrapper_args(
 
     return args
 
+def _add_reexporting_deps(
+        package_deps: dict[str, dict[str, list[str]]],
+        direct_deps: list[HaskellLibraryInfo]) -> dict[str, dict[str, list[str]]]:
+    """Adds to each module's packages the direct dependencies that re-export
+    a module it imports.
+
+    GHC names an imported module by the package that defines it, so a
+    module that imports GHC.Types from ghc-prim, which re-exports it from
+    ghc-internal, has only ghc-internal among its packages. Without
+    ghc-prim's package db and -package flag GHC cannot find the name.
+    """
+    reexporters = {
+        lib.name: {orig: None for orig in lib.reexported_modules.values()}
+        for lib in direct_deps
+        if lib.reexported_modules
+    }
+    if not reexporters:
+        return package_deps
+
+    result = {}
+    for modname, packages in package_deps.items():
+        added = {}
+        for dep, origs in reexporters.items():
+            if dep in packages:
+                continue
+            for pkgname, modules in packages.items():
+                if [m for m in modules if "{}:{}".format(pkgname, m) in origs]:
+                    added[dep] = []
+                    break
+        result[modname] = packages | added if added else packages
+    return result
+
 # This function is from prelude//cxx/preprocessor.bzl only with ctx.actions -> actions
 def cxx_merge_cpreprocessors_actions(actions: AnalysisActions, own: list[CPreprocessor], xs: list[CPreprocessorInfo]) -> CPreprocessorInfo:
     kwargs = {"children": [x.set for x in xs]}
@@ -1352,6 +1384,7 @@ def _dynamic_do_compile_impl(
     th_modules = md["th_modules"]
     module_map = md_module_mapping(md)
     module_graph, package_deps = md_dependencies(md, arg.pkgname)
+    package_deps = _add_reexporting_deps(package_deps, arg.haskell_direct_deps_lib_infos)
 
     mapped_modules = {module_map.get(k, k): v for k, v in arg.modules.items()}
 

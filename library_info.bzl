@@ -62,6 +62,9 @@ HaskellLibraryInfo = record(
     toolchain_dependencies = list[HaskellToolchainLibrary],
     md_file = Artifact | None,
     skeleton = field(Artifact | None, None),
+    # The modules of other packages the library exposes under its own
+    # names, as "pkgname:Module" by name.
+    reexported_modules = field(dict[str, str], {}),
 )
 
 # If the target is a haskell library, the HaskellLibraryProvider

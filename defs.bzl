@@ -523,6 +523,15 @@ haskell_library = rule(
                 objects of a package's C and Cmm sources. Static link styles
                 only: a shared library would need objects of its own.
             """),
+            "reexported_modules": attrs.dict(attrs.string(), attrs.string(), default = {}, doc = """
+                Modules of other packages that the library exposes under
+                names of its own, as Cabal's reexported-modules: each name
+                maps to the package id and the module it is,
+                "GHC.Types": "ghc-internal:GHC.Internal.Types", which is
+                why the package is best a use_same_package_name one. GHC
+                names an imported module by the package that defines it,
+                so a dependent lists that package in its deps too.
+            """),
             "platform": attrs.option(attrs.string(), default = None),
             "platform_linker_flags": attrs.list(attrs.tuple(attrs.regex(), attrs.list(attrs.arg())), default = []),
             "use_same_package_name": attrs.bool(default = False),
