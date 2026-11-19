@@ -1,0 +1,31 @@
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library")
+
+# A library whose modules import each other through an hs-boot file, which
+# imports a third module of its own, compiled one-shot without the worker.
+haskell_library(
+    name = "lib",
+    srcs = [
+        "A.hs",
+        "A.hs-boot",
+        "B.hs",
+        "C.hs",
+    ],
+    deps = ["//tests:base"],
+    allow_worker = False,
+)
+
+haskell_binary(
+    name = "bin",
+    srcs = ["Main.hs"],
+    link_style = "static",
+    deps = [
+        ":lib",
+        "//tests:base",
+    ],
+    allow_worker = False,
+)
+
+sh_test(
+    name = "test_bin",
+    test = ":bin",
+)

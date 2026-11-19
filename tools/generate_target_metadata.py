@@ -374,7 +374,67 @@ def run_ghc_depends(
             sys.exit(res.returncode)
 
         with open(json_fname) as f:
-            return json.load(f)
+            ghc_depends = json.load(f)
+        with open(make_fname) as f:
+            add_boot_descriptions(ghc_depends, f.read())
+        return ghc_depends
+
+
+def add_boot_descriptions(ghc_depends, makefile):
+    """Adds the `boot` description of each module with an hs-boot file.
+
+    GHC 9.10 and 9.14 list a module's hs-boot file among its `sources` in
+    `-dep-json`, and merge the boot file's dependencies into the module's.
+    The `-dep-makefile` output keeps them apart: `Foo.o-boot : Bar.hi` for
+    the boot file, `Foo.o : Foo.hi-boot` for the module. A home target or
+    dependency is its module path under the output directory, which the
+    target's own `-odir` and `-hidir` may set.
+    """
+    home_modules = set(ghc_depends)
+
+    def module_of(path):
+        parts = os.path.splitext(path)[0].split("/")
+        for i in range(len(parts)):
+            name = ".".join(parts[i:])
+            if name in home_modules:
+                return name
+        return None
+
+    boot_deps = {}
+    own_boot = set()
+    for line in makefile.splitlines():
+        if line.startswith("#") or " : " not in line:
+            continue
+        target, dep = line.split(" : ", 1)
+        target_ext = os.path.splitext(target)[1]
+        dep_ext = os.path.splitext(dep)[1]
+        if os.path.isabs(dep) or not dep_ext.startswith(".hi"):
+            continue
+        target_mod = module_of(target)
+        dep_mod = module_of(dep)
+        if target_mod is None or dep_mod is None:
+            continue
+        dep_is_boot = dep_ext.endswith("-boot")
+        if target_ext.endswith("-boot"):
+            modules, modules_boot = boot_deps.setdefault(target_mod, (set(), set()))
+            (modules_boot if dep_is_boot else modules).add(dep_mod)
+        elif dep_is_boot and dep_mod == target_mod:
+            own_boot.add(target_mod)
+
+    for modname, description in ghc_depends.items():
+        boot_sources = list(filter(is_haskell_boot, description.get("sources", [])))
+        if "boot" in description or not boot_sources:
+            continue
+        modules, modules_boot = boot_deps.get(modname, (set(), set()))
+        description["boot"] = {
+            "sources": boot_sources,
+            "modules": sorted(modules),
+            "modules-boot": sorted(modules_boot),
+            # The module's packages, a superset of the boot file's.
+            "packages": description.get("packages", []),
+        }
+        if modname in own_boot and modname not in description.get("modules-boot", []):
+            description.setdefault("modules-boot", []).append(modname)
 
 
 def src_to_module_name(x):

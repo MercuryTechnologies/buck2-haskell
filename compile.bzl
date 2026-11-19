@@ -184,7 +184,8 @@ def _modules_by_name(
                 short_path_stripped = _strip_prefix("/", s)
                 interface_path = paths.replace_extension(short_path_stripped, "." + hisuf + bootsuf)
             object_path = paths.replace_extension(short_path_stripped, "." + osuf + bootsuf)
-            hie_path = paths.replace_extension(short_path_stripped, ".hie")
+            # GHC writes Foo.hie-boot for Foo.hs-boot, beside Foo.hie.
+            hie_path = paths.replace_extension(short_path_stripped, ".hie" + bootsuf)
 
         interface = ctx.actions.declare_output("mod-" + suffix, interface_path)
         interfaces = [interface]
@@ -1478,10 +1479,12 @@ def compile(
         for module in modules.values()
         if module.stub_dir != None
     ]
+    # Every module, hs-boot ones too: the compile action writes the hash
+    # of each.
     abi_hashes = [
         module.hash
         for module in modules.values()
-        if module.stub_dir != None
+        if module.hash != None
     ]
 
     # Collect library dependencies. Note that these don't need to be in a
