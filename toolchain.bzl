@@ -60,6 +60,10 @@ HaskellToolchainInfo = provider(
         # RTS options passed to GHC, changing the behavior of the compiler process, not the resulting binaries like
         # `-with-rtsopts` would.
         "ghc_rts_flags": provider_field(typing.Any, default = None),
+        # Whether the compiler has an interpreter, to run byte code with. A
+        # compiler without one, such as a stage1 compiler, gets no byte-code
+        # flags: it cannot load the foreign stubs byte code needs.
+        "has_interpreter": provider_field(bool, default = True),
     },
 )
 

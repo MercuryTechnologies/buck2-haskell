@@ -275,7 +275,8 @@ def unit_ghc_args(actions: AnalysisActions, arg: UnitParams) -> cmd_args:
 
     add_dynamic_too_if_required(arg.is_worker_execute, arg.link_style, args)
 
-    args.add("-fbyte-code-and-object-code")
+    if arg.haskell_toolchain.has_interpreter:
+        args.add("-fbyte-code-and-object-code")
 
     osuf, hisuf = output_extensions(arg.link_style, arg.enable_profiling)
     args.add("-osuf", osuf, "-hisuf", hisuf)
@@ -1114,12 +1115,13 @@ def compile_args_for_non_incr(
     # `extra-libraries` or other linker flags.
     args.add(link_args)
 
-    args.add("-fbyte-code-and-object-code")
-    args.add("-fprefer-byte-code")
+    if haskell_toolchain.has_interpreter:
+        args.add("-fbyte-code-and-object-code")
+        args.add("-fprefer-byte-code")
 
-    # -fpackage-db-byte-code only needed for mercury-ghc 9.10
-    if haskell_toolchain.compiler_major_version.startswith("9.10."):
-        args.add("-fpackage-db-byte-code")
+        # -fpackage-db-byte-code only needed for mercury-ghc 9.10
+        if haskell_toolchain.compiler_major_version.startswith("9.10."):
+            args.add("-fpackage-db-byte-code")
     args.add("-j")
 
     args.add("-no-link", "-i")
