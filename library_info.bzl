@@ -65,6 +65,9 @@ HaskellLibraryInfo = record(
     # The modules of other packages the library exposes under its own
     # names, as "pkgname:Module" by name.
     reexported_modules = field(dict[str, str], {}),
+    # Whether GHC loads the library's interfaces without an import naming
+    # them, as it does those of a wired-in unit such as ghc-internal.
+    wired_in = field(bool, False),
 )
 
 # If the target is a haskell library, the HaskellLibraryProvider

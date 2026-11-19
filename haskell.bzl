@@ -1120,6 +1120,7 @@ def _build_haskell_lib(
         is_prebuilt = False,
         profiling_enabled = enable_profiling,
         reexported_modules = ctx.attrs.reexported_modules,
+        wired_in = ctx.attrs.wired_in,
         toolchain_dependencies = toolchain_libs_full,
         md_file = md_file,
         skeleton = skeleton,

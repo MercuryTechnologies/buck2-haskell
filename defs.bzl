@@ -539,6 +539,13 @@ haskell_library = rule(
                 The version of the library's package. GHC defines the
                 MIN_VERSION_<name> macros of a dependent from it.
             """),
+            "wired_in": attrs.bool(default = False, doc = """
+                Whether the library is a wired-in unit of the compiler, such
+                as ghc-internal: GHC loads interfaces of its modules, those
+                of tuples and lists among them, for a module that imports
+                none. Every module compiled against it then has all its
+                interfaces as inputs.
+            """),
             "allow_worker": _allow_worker_attr(),
             "no_default_info": attrs.bool(default = False),
 

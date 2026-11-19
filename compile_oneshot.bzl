@@ -325,10 +325,19 @@ def oneshot_package_env_args(
         worker = arg.worker,
         packagedb_args = packagedb_args,
     )
+    # GHC loads interfaces of a wired-in unit, such as ghc-internal's
+    # GHC.Internal.Tuple, for a module that imports none of them, so
+    # each module has all of them as inputs.
+    wired_in_interfaces = [
+        interface
+        for d in libs.traverse()
+        if d.wired_in
+        for interface in d.interfaces.get(arg.enable_profiling, [])
+    ]
     package_env_args = cmd_args(
         package_env_file,
         prepend = "-package-env",
-        hidden = packagedb_args,
+        hidden = [packagedb_args, wired_in_interfaces],
     )
     return (package_env_args, toolchain_package_db)
 
