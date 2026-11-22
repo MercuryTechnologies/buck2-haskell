@@ -590,6 +590,8 @@ def _dynamic_target_metadata_impl(
         md_args.add(cmd_args(ghc_args_file, prepend = "--ghc-args", hidden = [output, makefile.as_output()]))
         if arg.per_module_flags_json:
             md_args.add("--per-module-flags", arg.per_module_flags_json)
+        # See NOTE [the worker in action keys].
+        md_args.add(cmd_args(hidden = worker_key_inputs(arg.worker)))
 
         actions.run(
             md_args,
@@ -960,6 +962,17 @@ CommonCompileModuleArgs = record(
     target_deps_args = field(cmd_args),
     toolchain_package_db = field(dict[str, HaskellToolchainPackageDbTSet]),
 )
+
+# NOTE [the worker in action keys]: The worker writes the cache entries that a
+# later build restores units from, and it runs as `exe = WorkerRunInfo(...)`,
+# which Buck leaves out of the action's key. So a partly cached build would
+# restore units from entries an older worker wrote, which may lack what the
+# current one needs, such as a module's external units or import levels, and
+# compile against a module graph with edges missing. Making the worker's
+# command, its executables included, a hidden input puts the worker in the key:
+# a new worker reruns the actions it runs, at the cost of a cold build.
+def worker_key_inputs(worker: WorkerInfo | None) -> list:
+    return [worker.exe] if worker != None else []
 
 def add_worker_args(
         haskell_toolchain: HaskellToolchainInfo,
@@ -1616,6 +1629,9 @@ def _compile_module(
     if uses_worker:
         worker_args["exe"] = WorkerRunInfo(worker = worker)
 
+    # See NOTE [the worker in action keys].
+    worker_inputs = worker_key_inputs(worker) if uses_worker else []
+
     actions.run(
         cmd_args(
             common_args.command,
@@ -1623,7 +1639,7 @@ def _compile_module(
             hidden = [
                 abi_tag.tag_artifacts(dependency_modules.project_as_args("interfaces")),
                 abi_hash_inputs,
-            ] + hidden_toolchain_deps,
+            ] + hidden_toolchain_deps + worker_inputs,
         ),
         category = "haskell_compile_" + artifact_suffix.replace("-", "_"),
         identifier = module_name,
