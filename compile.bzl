@@ -41,14 +41,26 @@ load(
     "GraphInfo",
     "HaskellModule",
     "IndexedPackageDeps",
+    "MetadataParams",
+    "MetadataUnitParams",
     "ModGraphTSet",
     "ModulePackageDeps",
     "PackagesInfo",
+    "UnitParams",
     "add_dynamic_too_if_required",
     "add_output_dirs",
     "categorize_package_deps",
     "direct_dep_artifact",
     "direct_dep_compile_result",
+)
+load(
+    ":compile_worker.bzl",
+    "add_worker_args",
+    "worker_compile_module_args",
+    "worker_key_inputs",
+    "worker_metadata_ghc_args",
+    "worker_metadata_plugin_flags",
+    "worker_run_metadata",
 )
 load(
     ":library_info.bzl",
@@ -81,7 +93,6 @@ load(
     ":ghc_plugin.bzl",
     "PluginFlags",
     "PluginParams",
-    "compute_plugin_flags",
     "pkg_flags_as_cmd_args",
     "plugin_params_per_module_as_cmd_args",
     "plugin_flags_as_cmd_args",
@@ -105,17 +116,6 @@ load(
     "src_to_module_name",
     "srcs_to_pairs",
 )
-
-def _get_module_outputs(
-        module: HaskellModule,
-        outputs: ArtifactOutputMap) -> list[OutputArtifact]:
-    outputs_dict = outputs.outputs
-    objects = [outputs_dict[obj] for obj in module.objects]
-    extra_objects = [outputs_dict[obj] for obj in module.extra_objects]
-    his = [outputs_dict[hi] for hi in module.interfaces]
-    extra_his = [outputs_dict[hi] for hi in module.extra_interfaces]
-    hies = [outputs_dict[hie] for hie in module.hie_files]
-    return objects + extra_objects + his + extra_his + hies
 
 _DynamicDoCompileOptions = record(
     artifact_suffix = str,
@@ -267,37 +267,6 @@ def _modules_by_name(
         )
     return modules
 
-# Collect the metadata outputs of the transitive closure of the current unit's dependencies.
-def transitive_metadata(actions: AnalysisActions, pkgname: str, packages_info: PackagesInfo) -> Artifact:
-    dep_units_file = actions.declare_output("dep-units-{}.json".format(pkgname))
-    dep_units = reversed(packages_info.transitive_deps.project_as_json("dep_units", ordering = "topological").traverse())
-    actions.write_json(dep_units_file, dep_units, pretty = True)
-    return dep_units_file
-
-# Static variant of the dependency unit list for the persistent worker's metadata calculation.
-def direct_metadata_static(actions: AnalysisActions, pkgname: str, libs: list[HaskellLibraryInfo]) -> cmd_args:
-    dep_units_file = actions.declare_output("dep-units-static-{}.json".format(pkgname))
-    dep_units = [struct(name = lib.name, build_plan = lib.skeleton) for lib in libs]
-    return cmd_args(
-        actions.write_json(dep_units_file, dep_units, with_inputs = True, pretty = True),
-        prepend = "--dep-units-static",
-    )
-
-UnitParams = record(
-    name = field(str),
-    link_style = field(LinkStyle),
-    enable_profiling = field(bool),
-    main = field(None | str),
-    enable_haddock = field(bool),
-    external_tool_paths = field(list[RunInfo]),
-    artifact_suffix = field(str),
-    haskell_toolchain = field(HaskellToolchainInfo),
-    compiler_flags = field(list[str | ResolvedStringWithMacros]),
-    is_worker_execute = field(bool),
-    # GHC plugin flags applied to all modules in the unit.
-    plugin_flags = field(cmd_args | None, default = None),
-)
-
 # Assemble GHC arguments that are specific to a given unit, but not to a module.
 # Used for the metadata step as a basis for oneshot mode and as the full argument list for the make mode worker.
 # The worker also stores these in the metadata JSON in order to restore the unit state from cache after restarting.
@@ -353,16 +322,6 @@ def unit_buck2_args(actions: AnalysisActions, arg: UnitParams) -> cmd_args:
     ))
     return args
 
-MetadataUnitParams = record(
-    unit = field(UnitParams),
-    # List of toolchain libraries that may be needed it. This includes regular
-    # direct dependencies and direct plugin packages.
-    toolchain_libs = field(list[str]),
-    deps = field(list[Dependency]),
-    direct_extra_libs = field(list[Dependency]),
-    is_binary = field(bool),
-)
-
 def metadata_unit_args(
         actions: AnalysisActions,
         arg: MetadataUnitParams,
@@ -396,25 +355,6 @@ def metadata_unit_args(
     buck2_args = unit_buck2_args(actions, arg.unit)
 
     return (ghc_args, buck2_args)
-
-MetadataParams = record(
-    unit = field(MetadataUnitParams),
-    direct_deps_link_info = field(list[HaskellLinkInfo]),
-    haskell_direct_deps_lib_infos = field(list[HaskellLibraryInfo]),
-    md_gen = field(RunInfo),
-    sources = field(list[Artifact]),
-    strip_prefix = field(str),
-    suffix = field(str),
-    worker = field(None | WorkerInfo),
-    allow_worker = field(bool),
-    allow_cache_upload = field(bool),
-    label = field(Label),
-    incremental = field(bool),
-    linker_info = field(typing.Any),
-    # JSON file mapping module names to lists of per-module GHC mod_flags (e.g. -fplugin=...).
-    # Passed to the build-plan step and to generate_target_metadata.py.
-    per_module_flags_json = field(Artifact | None, default = None),
-)
 
 def _dynamic_target_metadata_impl(
         actions: AnalysisActions,
@@ -461,12 +401,7 @@ def _dynamic_target_metadata_impl(
     )
 
     if is_worker_execute:
-        makefile = actions.declare_output(unit.name + ".depends.make")
-
-        ghc_args.add("-include-pkg-deps")
-        ghc_args.add("-dep-json", cmd_args(output, ignore_artifacts = True))
-        ghc_args.add("-dep-makefile", cmd_args(makefile, ignore_artifacts = True))
-        ghc_args.add(cmd_args(arg.sources))
+        makefile = worker_metadata_ghc_args(actions, unit.name, ghc_args, output, arg.sources)
 
     ghc_args_file = argfile(
         actions = actions,
@@ -476,43 +411,15 @@ def _dynamic_target_metadata_impl(
     )
 
     if is_worker_execute:
-        md_args = cmd_args()
-        md_args.add("-M")
-        md_args.add("--ghc-dir", haskell_toolchain.ghc_dir)
-        # We use the artifact suffix to produce different workers for each
-        # combination of link_style and enable_profiling. The worker does not
-        # support mixing requests with variations of these parameters.
-        add_worker_args(haskell_toolchain, md_args, unit.artifact_suffix)
-
-        md_args.add(buck2_args)
-
-        # Specifying this activates the new build plan logic
-        md_args.add("--build-plan", cmd_args(output, ignore_artifacts = True))
-        md_args.add("--fields", "exposed_modules,imports,units,th_modules,cache")
-        md_args.add(direct_metadata_static(actions, unit.name, arg.haskell_direct_deps_lib_infos))
-        md_args.add("--unit", unit.name)
-        if munit.is_binary:
-            md_args.add("--unit-is-binary")
-        md_args.add("--unit-buck-args-path", buck_args_file)
-        md_args.add("--dep-units-path", transitive_metadata(actions, unit.name, packages_info))
-        md_args.add(cmd_args(ghc_args_file, prepend = "--ghc-args", hidden = [output, makefile.as_output()]))
-        if arg.per_module_flags_json:
-            md_args.add("--per-module-flags", arg.per_module_flags_json)
-        # See NOTE [the worker in action keys].
-        md_args.add(cmd_args(hidden = worker_key_inputs(arg.worker)))
-
-        actions.run(
-            md_args,
-            category = "haskell_metadata",
-            identifier = arg.suffix if arg.suffix else None,
-            exe = WorkerRunInfo(worker = arg.worker),
-            allow_cache_upload = arg.allow_cache_upload,
-            # NOTE [worker and remote execution]: Hybrid execution might race
-            # the worker locally and remotely. This is pointless when both
-            # scenarios use the same worker process, and problematic when the
-            # executor aims to terminate the losing side, which would affect all
-            # of the compilation requests in progress.
-            local_only = True,
+        worker_run_metadata(
+            actions,
+            arg = arg,
+            packages_info = packages_info,
+            buck2_args = buck2_args,
+            buck_args_file = buck_args_file,
+            ghc_args_file = ghc_args_file,
+            output = output,
+            makefile = makefile,
         )
     else:
         md_args = cmd_args()
@@ -613,34 +520,7 @@ def target_metadata(
     # mode the metadata step runs `ghc -M` which must NOT receive -fplugin flags
     # (GHC would attempt to load the plugin during makedepend, which fails).
     if is_worker_execute:
-        _plugin_flags = compute_plugin_flags(ctx, link_style)
-        # combine pkg_flags dictionaries
-        all_pkg_flags = dict(_plugin_flags.unit.pkg_flags)
-        for per_module_plugin_flags in _plugin_flags.per_module.values():
-            all_pkg_flags.update(per_module_plugin_flags.pkg_flags)
-        # convert combined pkg_flags to cmd_args
-        per_module_pkgs_args = cmd_args()
-        for args in all_pkg_flags.values():
-            per_module_pkgs_args.add(args)
-        # Note how we skip the hidden inputs of the plugins, they should be
-        # needed only by the compile step.
-        worker_plugin_flags = cmd_args(per_module_pkgs_args, _plugin_flags.unit.mod_flags)
-        for name in _plugin_flags.plugin_toolchain_deps:
-            if name not in toolchain_libs:
-                toolchain_libs.append(name)
-        # Create a JSON file mapping module names to their per-module GHC mod_flags
-        # (e.g. -fplugin=..., -fplugin-opt=...) for the worker build-plan step.
-        _per_module_plugin_flags = {
-            module_name: plugin_flags.mod_flags
-            for module_name, plugin_flags in _plugin_flags.per_module.items()
-        }
-        if _per_module_plugin_flags:
-            per_module_flags_json = ctx.actions.write_json(
-                "metadata_per_module_flags_{}{}{}.json".format(ctx.label.name, link_suffix, prof_suffix),
-                _per_module_plugin_flags,
-            )
-        else:
-            per_module_flags_json = None
+        (worker_plugin_flags, per_module_flags_json) = worker_metadata_plugin_flags(ctx, link_style, toolchain_libs, link_suffix, prof_suffix)
     else:
         worker_plugin_flags = None
         per_module_flags_json = None
@@ -858,28 +738,6 @@ def get_packages_info(
         extra_libs_args = extra_libs_args,
         transitive_deps = libs,
     )
-
-# NOTE [the worker in action keys]: The worker writes the cache entries that a
-# later build restores units from, and it runs as `exe = WorkerRunInfo(...)`,
-# which Buck leaves out of the action's key. So a partly cached build would
-# restore units from entries an older worker wrote, which may lack what the
-# current one needs, such as a module's external units or import levels, and
-# compile against a module graph with edges missing. Making the worker's
-# command, its executables included, a hidden input puts the worker in the key:
-# a new worker reruns the actions it runs, at the cost of a cold build.
-def worker_key_inputs(worker: WorkerInfo | None) -> list:
-    return [worker.exe] if worker != None else []
-
-def add_worker_args(
-        haskell_toolchain: HaskellToolchainInfo,
-        command: cmd_args,
-        identifier: str) -> None:
-    # The GHC worker socket path is /tmp/ghc-persistent-worker/<build_id>_<target_id>/server,
-    # which must stay under the Unix socket path limit (108 bytes). With a
-    # 36-char UUID build_id, the target_id must be ≤ 35 chars. We hash the full
-    # identifier to keep it short.
-    target_id = str(hash(identifier) & 0x7fffffff)
-    command.add("--worker-target-id", target_id)
 
 def make_package_env(
         *,
@@ -1233,28 +1091,6 @@ def _wrapper_oneshot_args(
             ))
     return args
 
-# Arguments for the worker when running in make mode.
-def _compile_make_args(
-        common_args: CommonCompileModuleArgs,
-        module_name: str,
-        module: HaskellModule,
-        outputs: ArtifactOutputMap,
-        md_file: Artifact) -> cmd_args:
-    return cmd_args(
-        "--unit",
-        common_args.pkgname,
-        "--module",
-        module_name,
-        "--home-unit",
-        md_file,
-        "-c",
-        hidden = [
-            common_args.common_args_file,
-            _get_module_outputs(module, outputs),
-            module.source,
-        ],
-    )
-
 # Arguments for `ghc_wrapper` or the worker needed in both modes.
 def _shared_wrapper_args(
         tagged_dep_file: TaggedCommandLine | TaggedValue,
@@ -1353,36 +1189,18 @@ def _compile_module(
     # For the make worker, options related to local package dependencies need to be omitted entirely, since it uses the
     # unit env instead of package DBs to load them.
     if is_worker_execute:
-        wrapper_args_for_file.add(_compile_make_args(
+        (abi_hash_inputs, dep_files) = worker_compile_module_args(
+            actions,
             common_args = common_args,
             module_name = module_name,
             module = module,
             outputs = outputs,
             md_file = md_file,
-        ))
-
-        # The worker narrows the dep file to the files GHC actually consulted.
-        # Tagging here keeps an ABI change from invalidating every module that can reach the
-        # change, deferring to the worker's narrowed set.
-        abi_hash_inputs = abi_tag.tag_artifacts(abi_hash_inputs)
-
-        # The make worker does not support stub dirs at the moment, so we create it directly.
-        # Since the entire module graph's flags are supposed to be fully initialized in the metadata step, we can't pass
-        # any module-specific args to the worker (or rather, the worker ignores them in that case).
-        if module.stub_dir != None:
-            stubs = outputs.outputs[module.stub_dir]
-            actions.run(
-                cmd_args(["bash", "-euc", "mkdir -p \"$0\"", stubs]),
-                category = "haskell_stubs",
-                identifier = "worker-dummy-stubdir-{}-{}".format(module_name, artifact_suffix),
-                local_only = True,
-                # FIXME(jadel): determine whether this is safe to upload to cache
-                allow_cache_upload = False,
-            )
-
-        dep_files = {
-            "abi": abi_tag,
-        }
+            artifact_suffix = artifact_suffix,
+            abi_tag = abi_tag,
+            abi_hash_inputs = abi_hash_inputs,
+            wrapper_args_for_file = wrapper_args_for_file,
+        )
     else:
         compile_args_for_file.add(common_args.oneshot_args_for_file)
         compile_args_for_file.add(_compile_oneshot_args(

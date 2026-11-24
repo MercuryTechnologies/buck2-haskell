@@ -10,8 +10,9 @@
 # compile_oneshot.bzl and compile_worker.bzl load it; it loads none of them.
 
 load("@prelude//linking:link_info.bzl", "LinkStyle")
-load(":library_info.bzl", "HaskellLibraryInfoTSet")
-load(":toolchain.bzl", "HaskellToolchainPackageDbTSet")
+load(":library_info.bzl", "HaskellLibraryInfo", "HaskellLibraryInfoTSet")
+load(":link_info.bzl", "HaskellLinkInfo")
+load(":toolchain.bzl", "HaskellToolchainInfo", "HaskellToolchainPackageDbTSet")
 
 CompiledModuleInfo = provider(fields = {
     "name": provider_field(str),
@@ -209,3 +210,47 @@ def categorize_package_deps(
         exposed_package_modules = exposed_package_modules,
         exposed_package_dbs = exposed_package_dbs,
     )
+
+UnitParams = record(
+    name = field(str),
+    link_style = field(LinkStyle),
+    enable_profiling = field(bool),
+    main = field(None | str),
+    enable_haddock = field(bool),
+    external_tool_paths = field(list[RunInfo]),
+    artifact_suffix = field(str),
+    haskell_toolchain = field(HaskellToolchainInfo),
+    compiler_flags = field(list[str | ResolvedStringWithMacros]),
+    is_worker_execute = field(bool),
+    # GHC plugin flags applied to all modules in the unit.
+    plugin_flags = field(cmd_args | None, default = None),
+)
+
+MetadataUnitParams = record(
+    unit = field(UnitParams),
+    # List of toolchain libraries that may be needed it. This includes regular
+    # direct dependencies and direct plugin packages.
+    toolchain_libs = field(list[str]),
+    deps = field(list[Dependency]),
+    direct_extra_libs = field(list[Dependency]),
+    is_binary = field(bool),
+)
+
+MetadataParams = record(
+    unit = field(MetadataUnitParams),
+    direct_deps_link_info = field(list[HaskellLinkInfo]),
+    haskell_direct_deps_lib_infos = field(list[HaskellLibraryInfo]),
+    md_gen = field(RunInfo),
+    sources = field(list[Artifact]),
+    strip_prefix = field(str),
+    suffix = field(str),
+    worker = field(None | WorkerInfo),
+    allow_worker = field(bool),
+    allow_cache_upload = field(bool),
+    label = field(Label),
+    incremental = field(bool),
+    linker_info = field(typing.Any),
+    # JSON file mapping module names to lists of per-module GHC mod_flags (e.g. -fplugin=...).
+    # Passed to the build-plan step and to generate_target_metadata.py.
+    per_module_flags_json = field(Artifact | None, default = None),
+)
