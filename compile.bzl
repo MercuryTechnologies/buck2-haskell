@@ -30,6 +30,7 @@ load("@prelude//utils:strings.bzl", "strip_prefix")
 load("@prelude//utils:utils.bzl", "dedupe_by_value")
 load(
     ":codegen.bzl",
+    "check_worker_codegen",
     "has_bytecode",
     "link_style_flags",
     "makes_dynamic_objects",
@@ -453,6 +454,7 @@ def target_metadata(
 
     allow_worker = ctx.attrs.allow_worker
     is_worker_execute = check_is_worker_execute(worker, allow_worker, haskell_toolchain.use_worker)
+    check_worker_codegen(toolchain_codegen(haskell_toolchain), is_worker_execute)
 
     toolchain_libs = [dep.name for dep in attr_deps_haskell_toolchain_libraries(ctx)]
 

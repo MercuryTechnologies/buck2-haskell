@@ -1,0 +1,25 @@
+load("@buck2-haskell//:defs.bzl", "haskell_library", "haskell_toolchain_library")
+
+# Build with GHC's JavaScript backend:
+#   buck2 build -m ghc910 -m javascript buck2-haskell//examples/javascript:...
+
+[haskell_toolchain_library(
+    name = lib,
+) for lib in [
+    "base",
+    "template-haskell",
+]]
+
+# A Template Haskell helper and a call to JavaScript through GHC's FFI.
+haskell_library(
+    name = "lib",
+    srcs = [
+        "Gen.hs",
+        "Js.hs",
+    ],
+    deps = [
+        ":base",
+        ":template-haskell",
+    ],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)

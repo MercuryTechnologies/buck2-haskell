@@ -12,7 +12,7 @@
 load("@prelude//linking:link_info.bzl", "LinkStyle")
 load("@prelude//utils:argfile.bzl", "argfile", "at_argfile")
 load("@prelude//utils:arglike.bzl", "ArgLike")
-load(":codegen.bzl", "has_bytecode", "object_extensions", "toolchain_codegen")
+load(":codegen.bzl", "has_bytecode", "object_extensions", "toolchain_codegen", "writes_stub_dirs")
 load(
     ":compile_common.bzl",
     "ArtifactOutputMap",
@@ -144,7 +144,18 @@ def compile_oneshot_args(
 
     if module.stub_dir != None:
         stubs = outputs_dict[module.stub_dir]
-        args.add("-stubdir", stubs)
+        if writes_stub_dirs(codegen):
+            args.add("-stubdir", stubs)
+        else:
+            # The module has no C stubs, and GHC writes no directory: create
+            # it empty, as it is one of the module's outputs.
+            actions.run(
+                cmd_args(["bash", "-euc", "mkdir -p \"$0\"", stubs]),
+                category = "haskell_stubs",
+                identifier = "empty-stubdir-{}".format(module.name),
+                local_only = True,
+                allow_cache_upload = False,
+            )
 
     is_dynamic_too_added = add_dynamic_too_if_required(codegen, is_worker_execute, link_style, args)
     if is_dynamic_too_added:
