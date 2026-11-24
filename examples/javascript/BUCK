@@ -1,4 +1,5 @@
-load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library", "haskell_toolchain_library")
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_js_bundle", "haskell_library", "haskell_toolchain_library")
+load("@toolchains//nix:nix_build.bzl", "nix_build")
 
 # Build with GHC's JavaScript backend:
 #   buck2 build -m ghc910 -m javascript buck2-haskell//examples/javascript:...
@@ -7,6 +8,7 @@ load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library", "haskell_
     name = lib,
 ) for lib in [
     "base",
+    "containers",
     "template-haskell",
 ]]
 
@@ -33,6 +35,50 @@ haskell_binary(
     deps = [
         ":base",
         ":lib",
+    ],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+# A counter page: a program that runs in the browser, and its page.
+haskell_binary(
+    name = "frontend",
+    src_main = "Frontend.hs",
+    srcs = [
+        "Counter.hs",
+        "Dom.hs",
+        "Frontend.hs",
+    ],
+    link_style = "static",
+    deps = [
+        ":base",
+        ":containers",
+        ":lib",
+    ],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+# The page to serve: open its index.html in a browser.
+haskell_js_bundle(
+    name = "page",
+    binary = ":frontend",
+    index_html = "index.html",
+    srcs = ["style.css"],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+nix_build(
+    name = "chromium",
+    binary = "chromium",
+    flake = "@nix//:nix_overlays_ghcjs910",
+)
+
+# Loads the page in headless Chromium, which clicks its button three times.
+sh_test(
+    name = "frontend_test",
+    test = "frontend_test.sh",
+    args = [
+        "$(location :page)",
+        "$(exe :chromium)",
     ],
     compatible_with = ["root//constraints/codegen:codegen[javascript]"],
 )

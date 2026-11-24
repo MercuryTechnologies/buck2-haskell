@@ -19,6 +19,7 @@ load(":ghc_plugin.bzl", "GhcPluginInfo", "ghc_plugin_impl")
 load(":haskell_ghci.bzl", "haskell_ghci_global_impl", "haskell_ghci_impl")
 load(":haskell_haddock.bzl", "haskell_haddock_impl")
 load(":haskell_ide.bzl", "haskell_ide_impl")
+load(":js_bundle.bzl", "haskell_js_bundle_impl")
 load(":library_info.bzl", "HaskellLibraryProvider", "HaskellSourceInfo")
 load(":link_info.bzl", "GhcLinkableInfo", "HaskellLinkInfo")
 load(":toolchain.bzl", "haskell_toolchain")
@@ -276,6 +277,35 @@ _common_binary_attrs = (
 haskell_binary = rule(
     impl = haskell_binary_impl,
     attrs = _common_binary_attrs,
+)
+
+haskell_js_bundle = rule(
+    impl = haskell_js_bundle_impl,
+    doc = """
+        A `haskell_js_bundle()` rule makes a web page of a Haskell program
+        built with GHC's JavaScript backend: the program's `all.js`, an
+        `index.html` that loads it, and static files, in one directory.
+
+        ```
+        haskell_js_bundle(
+            name = "page",
+            binary = ":frontend",
+            index_html = "index.html",
+            srcs = ["style.css"],
+        )
+        ```
+    """,
+    attrs = {
+        "binary": attrs.dep(doc = """
+            A `haskell_binary` built by a toolchain with the `javascript` codegen.
+        """),
+        "index_html": attrs.option(attrs.source(), default = None, doc = """
+            The page, which loads `all.js`; GHC's own `index.html` if not given.
+        """),
+        "srcs": attrs.list(attrs.source(), default = [], doc = """
+            Static files, such as stylesheets and images, copied beside it.
+        """),
+    },
 )
 
 haskell_test = rule(
