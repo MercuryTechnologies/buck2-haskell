@@ -8,7 +8,7 @@
 load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 load("@prelude//:paths.bzl", "paths")
 load("@prelude//linking:link_info.bzl", "LinkStyle")
-load(":compile.bzl", "CompileResultInfo", "CompiledModuleTSet", "DynamicCompileResultInfo")
+load(":compile_common.bzl", "CompileResultInfo", "CompiledModuleTSet", "DynamicCompileResultInfo")
 load(":library_info.bzl", "HaskellLibraryInfoTSet", "transitive_toolchain_libraries")
 load(":link_info.bzl", "cxx_toolchain_link_style")
 load(

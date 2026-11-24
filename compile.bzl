@@ -29,6 +29,28 @@ load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 load("@prelude//utils:strings.bzl", "strip_prefix")
 load("@prelude//utils:utils.bzl", "dedupe_by_value")
 load(
+    ":compile_common.bzl",
+    "ArtifactOutputMap",
+    "CommonCompileModuleArgs",
+    "CompileResultInfo",
+    "CompiledModuleInfo",
+    "CompiledModuleTSet",
+    "DepsByNameInfo",
+    "DirectDep",
+    "DynamicCompileResultInfo",
+    "GraphInfo",
+    "HaskellModule",
+    "IndexedPackageDeps",
+    "ModGraphTSet",
+    "ModulePackageDeps",
+    "PackagesInfo",
+    "add_dynamic_too_if_required",
+    "add_output_dirs",
+    "categorize_package_deps",
+    "direct_dep_artifact",
+    "direct_dep_compile_result",
+)
+load(
     ":library_info.bzl",
     "ExtraLibraryInfo",
     "HaskellLibraryInfo",
@@ -84,112 +106,8 @@ load(
     "srcs_to_pairs",
 )
 
-CompiledModuleInfo = provider(fields = {
-    "name": provider_field(str),
-    "abi": provider_field(Artifact | None),
-    "interfaces": provider_field(list[Artifact]),
-    "hie_files": provider_field(list[Artifact]),
-    # object files to link for this module. For most modules this contains one
-    # element, but for hs-boot modules it contains none, because the
-    # corresponding objects (.o-boot) are empty and shouldn't be linked.
-    "objects": provider_field(list[Artifact]),
-    # TODO[AH] track this module's package-name/id & package-db instead.
-    "db_deps": provider_field(list[Artifact]),
-    "package": provider_field(str),
-})
-
-# Module dependency graph transitive sets including package deps as leaves
-ModGraphTSet = transitive_set()
-
-GraphInfo = record(
-    graph = dict[str, list[str]],  # `dict[modname, list[modname]]`
-    graph_set = dict[str, ModGraphTSet],
-)
-
-ArtifactOutputMap = record(
-    outputs = dict[Artifact, OutputArtifact],
-)
-
-def _compiled_module_project_as_abi(mod: CompiledModuleInfo) -> cmd_args:
-    if mod.abi:
-        return cmd_args(mod.abi)
-    else:
-        return cmd_args()
-
-def _compiled_module_project_as_interfaces(mod: CompiledModuleInfo) -> cmd_args:
-    return cmd_args(mod.interfaces)
-
-def _compiled_module_project_as_hie_files(mod: CompiledModuleInfo) -> cmd_args:
-    return cmd_args(mod.hie_files)
-
-def _compiled_module_project_as_objects(mod: CompiledModuleInfo) -> cmd_args:
-    return cmd_args(mod.objects)
-
-def _compiled_module_reduce_as_packagedb_deps(children: list[dict[Artifact, None]], mod: CompiledModuleInfo | None) -> dict[Artifact, None]:
-    # TODO[AH] is there a better way to avoid duplicate package-dbs?
-    #   Using a projection instead would produce duplicates.
-    result = {db: None for db in mod.db_deps} if mod else {}
-    for child in children:
-        result.update(child)
-    return result
-
-CompiledModuleTSet = transitive_set(
-    args_projections = {
-        "abi": _compiled_module_project_as_abi,
-        "interfaces": _compiled_module_project_as_interfaces,
-        "hie_files": _compiled_module_project_as_hie_files,
-        "objects": _compiled_module_project_as_objects,
-    },
-    reductions = {
-        "packagedb_deps": _compiled_module_reduce_as_packagedb_deps,
-    },
-)
-
-DynamicCompileResultInfo = provider(fields = {
-    "modules": dict[str, CompiledModuleTSet],
-})
-
-# The type of the return value of the `_compile()` function.
-CompileResultInfo = record(
-    objects = field(list[Artifact]),
-    extra_objects = field(list[Artifact]),
-    interfaces = field(list[Artifact]),
-    extra_interfaces = field(list[Artifact]),
-    hie = field(list[Artifact]),
-    stubs = field(Artifact),
-    hashes = field(list[Artifact]),
-    producing_indices = field(bool),
-    module_tsets = field(DynamicValue),
-)
-
-PackagesInfo = record(
-    exposed_package_args = cmd_args,
-    packagedb_args = cmd_args,
-    local_packagedb_args = cmd_args,
-    extra_libs_args = cmd_args,
-    transitive_deps = field(HaskellLibraryInfoTSet),
-)
-
-# A record that holds module compilation results.
-# NOTE: extra_interfaces and extra_objects are needed to hold
-# dyn_hi/dyn_o artifacts built with static build. Those files
-# are needed for compiling modules with TH for one-shot mode,
-# unfortunately.
-_Module = record(
-    name = field(str),
-    source = field(Artifact),
-    interfaces = field(list[Artifact]),
-    extra_interfaces = field(list[Artifact]),
-    hash = field(Artifact | None),
-    objects = field(list[Artifact]),
-    extra_objects = field(list[Artifact]),
-    hie_files = field(list[Artifact]),
-    stub_dir = field(Artifact | None),
-    prefix_dir = field(str),
-)
-
 def _get_module_outputs(
-        module: _Module,
+        module: HaskellModule,
         outputs: ArtifactOutputMap) -> list[OutputArtifact]:
     outputs_dict = outputs.outputs
     objects = [outputs_dict[obj] for obj in module.objects]
@@ -219,7 +137,7 @@ _DynamicDoCompileOptions = record(
     link_args = ArgLike,
     main = str | None,
     md_file = Artifact,
-    modules = dict[str, _Module],
+    modules = dict[str, HaskellModule],
     pkgname = str,
     sources = list[typing.Any],  # Source.
     sources_deps = dict[typing.Any, list[typing.Any]],  # Source -> list[Source].
@@ -248,7 +166,7 @@ def _modules_by_name(
         suffix: str,
         module_prefix: str | None,
         is_haskell_binary: bool,
-        src_main: Artifact | None) -> dict[str, _Module]:
+        src_main: Artifact | None) -> dict[str, HaskellModule]:
     modules = {}
     predefined_name_map = {}
 
@@ -335,7 +253,7 @@ def _modules_by_name(
 
         prefix_dir = "mod-" + suffix
 
-        modules[module_name] = _Module(
+        modules[module_name] = HaskellModule(
             name = module_name,
             source = src,
             interfaces = interfaces,
@@ -365,10 +283,6 @@ def direct_metadata_static(actions: AnalysisActions, pkgname: str, libs: list[Ha
         prepend = "--dep-units-static",
     )
 
-def add_output_dirs(args: cmd_args, output_dir: cmd_args):
-    for dir in ["o", "hi", "hie", "dump"]:
-        args.add("-{}dir".format(dir), output_dir)
-
 UnitParams = record(
     name = field(str),
     link_style = field(LinkStyle),
@@ -383,13 +297,6 @@ UnitParams = record(
     # GHC plugin flags applied to all modules in the unit.
     plugin_flags = field(cmd_args | None, default = None),
 )
-
-def _add_dynamic_too_if_required(is_worker_execute: bool, link_style: LinkStyle, args: cmd_args) -> bool:
-    if link_style in [LinkStyle("static_pic"), LinkStyle("static")] and not is_worker_execute:
-        args.add("-dynamic-too")
-        return True
-    else:
-        return False
 
 # Assemble GHC arguments that are specific to a given unit, but not to a module.
 # Used for the metadata step as a basis for oneshot mode and as the full argument list for the make mode worker.
@@ -423,7 +330,7 @@ def unit_ghc_args(actions: AnalysisActions, arg: UnitParams) -> cmd_args:
     elif arg.link_style == LinkStyle("static_pic"):
         args.add("-fPIC", "-fexternal-dynamic-refs")
 
-    _add_dynamic_too_if_required(arg.is_worker_execute, arg.link_style, args)
+    add_dynamic_too_if_required(arg.is_worker_execute, arg.link_style, args)
 
     args.add("-fbyte-code-and-object-code")
 
@@ -952,18 +859,6 @@ def get_packages_info(
         transitive_deps = libs,
     )
 
-CommonCompileModuleArgs = record(
-    pkgname = field(str),
-    command = field(cmd_args),
-    args_for_file = field(cmd_args),
-    oneshot_args_for_file = field(cmd_args),
-    oneshot_wrapper_args = field(cmd_args),
-    common_args_file = field(Artifact),
-    package_env_args = field(cmd_args),
-    target_deps_args = field(cmd_args),
-    toolchain_package_db = field(dict[str, HaskellToolchainPackageDbTSet]),
-)
-
 # NOTE [the worker in action keys]: The worker writes the cache entries that a
 # later build restores units from, and it runs as `exe = WorkerRunInfo(...)`,
 # which Buck leaves out of the action's key. So a partly cached build would
@@ -1049,84 +944,14 @@ def _common_compile_wrapper_args(
 
     return args
 
-# This _should_ be `tuple[Artifact, ResolvedDynamicValue]`, but:
-#     error: `tuple[]` is implemented only for `tuple[T, ...]`
-#
-# This _could_ be `tuple[Artifact | ResolvedDynamicValue, ...]` but
-# `buildifier` hard-errors when `...` is used.
-_DirectDep = typing.Any
-
-def _direct_dep_artifact(dep: _DirectDep) -> Artifact:
-    """Get the `Artifact` out of a `_DirectDep`.
-
-    `_DirectDep` is `Any`, so we provide type-annotated accessors for
-    `_DirectDep` fields.
-    """
-    return dep[0]
-
-def _direct_dep_compile_result(dep: _DirectDep) -> DynamicCompileResultInfo:
-    """Get the `DynamicCompileResultInfo` out of a `_DirectDep`.
-
-    `_DirectDep` is `Any`, so we provide type-annotated accessors for
-    `_DirectDep` fields.
-    """
-    return dep[1].providers[DynamicCompileResultInfo]
-
-_IndexedPackageDeps = record(
-    # this will be deprecated.
-    toolchain_deps = list[str],
-    # this unified package_deps will be used later on.
-    package_deps = list[str],
-    exposed_package_modules = list[CompiledModuleTSet],
-    exposed_package_dbs = list[Artifact],
-)
-
-DepsByNameInfo = record(
-    direct = dict[str, _DirectDep],
-    toolchain = dict[str, None],
-)
-
-ModulePackageDeps = record(
-    packages = dict[str, list[str]],  # `dict[pkgname, list[modname]]`
-)
-
-def _categorize_package_deps(
-        *,
-        module_name: str,
-        module_package_deps: ModulePackageDeps,
-        deps_by_name: DepsByNameInfo) -> _IndexedPackageDeps:
-    toolchain_deps = []
-    exposed_package_modules = []
-    exposed_package_dbs = []
-
-    for (dep_pkgname, dep_modules) in module_package_deps.packages.items():
-        if dep_pkgname in deps_by_name.toolchain:
-            toolchain_deps.append(dep_pkgname)
-        elif dep_pkgname in deps_by_name.direct:
-            direct_dep = deps_by_name.direct[dep_pkgname]
-
-            exposed_package_dbs.append(_direct_dep_artifact(direct_dep))
-
-            for dep_modname in dep_modules:
-                exposed_package_modules.append(_direct_dep_compile_result(direct_dep).modules[dep_modname])
-        else:
-            fail("Unknown library dependency '{}' for module '{}'. Add the library to the `deps` attribute".format(dep_pkgname, module_name))
-
-    return _IndexedPackageDeps(
-        toolchain_deps = toolchain_deps,
-        package_deps = [],
-        exposed_package_modules = exposed_package_modules,
-        exposed_package_dbs = exposed_package_dbs,
-    )
-
 def _categorize_package_deps_oneshot(
         *,
         module_name: str,
         graph_info: GraphInfo,
-        deps_by_name: DepsByNameInfo) -> _IndexedPackageDeps:
+        deps_by_name: DepsByNameInfo) -> IndexedPackageDeps:
     tset = graph_info.graph_set.get(module_name)
 
-    categorized = _categorize_package_deps(
+    categorized = categorize_package_deps(
         module_name = module_name,
         module_package_deps = ModulePackageDeps(packages = tset.value[1] if tset else {}),
         deps_by_name = deps_by_name,
@@ -1138,7 +963,7 @@ def _categorize_package_deps_oneshot(
             if p[0] == "_":
                 package_deps.append(p[1:])
 
-    return _IndexedPackageDeps(
+    return IndexedPackageDeps(
         toolchain_deps = categorized.toolchain_deps,
         package_deps = package_deps,
         exposed_package_modules = categorized.exposed_package_modules,
@@ -1159,7 +984,7 @@ def _common_compile_module_args(
         *,
         arg: _DynamicDoCompileOptions,
         incremental: bool,
-        direct_deps_by_name: dict[str, _DirectDep],
+        direct_deps_by_name: dict[str, DirectDep],
         pkg_deps: ResolvedDynamicValue | None) -> CommonCompileModuleArgs:
     is_worker_execute = arg.is_worker_execute
     unit_params = UnitParams(
@@ -1316,7 +1141,7 @@ def _compile_oneshot_args(
         link_style: LinkStyle,
         link_args: ArgLike,
         enable_th: bool,
-        module: _Module,
+        module: HaskellModule,
         md_file: Artifact,
         outputs: ArtifactOutputMap,
         artifact_suffix: str,
@@ -1348,7 +1173,7 @@ def _compile_oneshot_args(
         stubs = outputs_dict[module.stub_dir]
         args.add("-stubdir", stubs)
 
-    is_dynamic_too_added = _add_dynamic_too_if_required(is_worker_execute, link_style, args)
+    is_dynamic_too_added = add_dynamic_too_if_required(is_worker_execute, link_style, args)
     if is_dynamic_too_added:
         args.add("-dyno", extra_objects[0])
         args.add("-dynohi", extra_his[0])
@@ -1412,7 +1237,7 @@ def _wrapper_oneshot_args(
 def _compile_make_args(
         common_args: CommonCompileModuleArgs,
         module_name: str,
-        module: _Module,
+        module: HaskellModule,
         outputs: ArtifactOutputMap,
         md_file: Artifact) -> cmd_args:
     return cmd_args(
@@ -1433,7 +1258,7 @@ def _compile_make_args(
 # Arguments for `ghc_wrapper` or the worker needed in both modes.
 def _shared_wrapper_args(
         tagged_dep_file: TaggedCommandLine | TaggedValue,
-        module: _Module,
+        module: HaskellModule,
         outputs: ArtifactOutputMap) -> cmd_args:
     args = cmd_args()
     args.add("--buck2-dep", tagged_dep_file)
@@ -1451,7 +1276,7 @@ def _compile_module(
         haskell_toolchain: HaskellToolchainInfo,
         label: Label,
         module_name: str,
-        module: _Module,
+        module: HaskellModule,
         module_tsets: DynamicCompileResultInfo,
         md_file: Artifact,
         graph_info: GraphInfo,
@@ -1471,7 +1296,7 @@ def _compile_module(
     packagedb_tag = actions.artifact_tag()
 
     if is_worker_execute:
-        categorized_package_deps = _categorize_package_deps(
+        categorized_package_deps = categorize_package_deps(
             module_name = module_name,
             module_package_deps = module_package_deps,
             deps_by_name = deps_by_name,
@@ -1669,7 +1494,7 @@ def _compile_module(
 
     return module_tset
 
-def _get_module_from_map(mapped_modules: dict[str, _Module], module_name: str) -> _Module:
+def _get_module_from_map(mapped_modules: dict[str, HaskellModule], module_name: str) -> HaskellModule:
     module = mapped_modules.get(module_name)
     if module == None:
         mapped_module_names = list(mapped_modules.keys())
@@ -1690,10 +1515,10 @@ def _compile_incr(
         arg: _DynamicDoCompileOptions,
         common_args: CommonCompileModuleArgs,
         graph_info: GraphInfo,
-        mapped_modules: dict[str, _Module],
+        mapped_modules: dict[str, HaskellModule],
         th_modules: list[str],
         package_deps: dict[str, dict[str, list[str]]],  # `dict[modname, dict[pkgname, list[modname]]`
-        direct_deps_by_name: dict[str, _DirectDep],
+        direct_deps_by_name: dict[str, DirectDep],
         outputs: ArtifactOutputMap) -> None:
     deps_by_name = DepsByNameInfo(
         direct = direct_deps_by_name,
@@ -1787,7 +1612,7 @@ def compile_args_for_non_incr(
     elif link_style == LinkStyle("static_pic"):
         args.add("-fPIC", "-fexternal-dynamic-refs")
 
-    _add_dynamic_too_if_required(is_worker_execute, link_style, args)
+    add_dynamic_too_if_required(is_worker_execute, link_style, args)
 
     osuf, hisuf = output_extensions(link_style, enable_profiling)
     args.add("-osuf", osuf, "-hisuf", hisuf)
@@ -1859,10 +1684,10 @@ def compile_args_for_non_incr(
 
 def _make_module_tsets_non_incr(
         actions: AnalysisActions,
-        module: _Module,
+        module: HaskellModule,
         graph_info: GraphInfo,
         toolchain_deps_by_name: dict[str, None],
-        direct_deps_by_name: dict[str, _DirectDep],
+        direct_deps_by_name: dict[str, DirectDep],
         name: str,
         pkgname: str) -> CompiledModuleTSet:
     categorized_package_deps = _categorize_package_deps_oneshot(
@@ -1904,10 +1729,10 @@ def _compile_non_incr(
         arg: _DynamicDoCompileOptions,
         common_args: CommonCompileModuleArgs,
         graph_info: GraphInfo,
-        mapped_modules: dict[str, _Module],
+        mapped_modules: dict[str, HaskellModule],
         th_modules: list[str],
         package_deps: dict[str, dict[str, list[str]]],  # `dict[modname, dict[pkgname, list[modname]]`
-        direct_deps_by_name: dict[str, _DirectDep],
+        direct_deps_by_name: dict[str, DirectDep],
         outputs: ArtifactOutputMap) -> None:
     haskell_toolchain = arg.haskell_toolchain
     link_style = arg.link_style
@@ -1988,7 +1813,7 @@ def _dynamic_do_compile_impl(
         arg: _DynamicDoCompileOptions,
         pkg_deps: ResolvedDynamicValue | None,
         outputs_dict: dict[Artifact, OutputArtifact],
-        direct_deps_by_name: dict[str, _DirectDep]) -> list[Provider]:
+        direct_deps_by_name: dict[str, DirectDep]) -> list[Provider]:
     common_args = _common_compile_module_args(
         actions,
         arg = arg,

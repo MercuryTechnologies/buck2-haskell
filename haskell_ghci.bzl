@@ -55,10 +55,13 @@ load(
 load("@prelude//utils:utils.bzl", "flatten")
 load(
     ":compile.bzl",
-    "PackagesInfo",
     "compile",
     "get_packages_info",
     "target_metadata",
+)
+load(
+    ":compile_common.bzl",
+    "PackagesInfo",
 )
 load(
     ":ghc_plugin.bzl",

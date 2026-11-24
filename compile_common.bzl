@@ -1,0 +1,211 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# This source code is licensed under both the MIT license found in the
+# LICENSE-MIT file in the root directory of this source tree and the Apache
+# License, Version 2.0 found in the LICENSE-APACHE file in the root directory
+# of this source tree.
+
+# What the one-shot and the worker compile paths share: the records and
+# providers of compiled modules, and the helpers both paths call. compile.bzl,
+# compile_oneshot.bzl and compile_worker.bzl load it; it loads none of them.
+
+load("@prelude//linking:link_info.bzl", "LinkStyle")
+load(":library_info.bzl", "HaskellLibraryInfoTSet")
+load(":toolchain.bzl", "HaskellToolchainPackageDbTSet")
+
+CompiledModuleInfo = provider(fields = {
+    "name": provider_field(str),
+    "abi": provider_field(Artifact | None),
+    "interfaces": provider_field(list[Artifact]),
+    "hie_files": provider_field(list[Artifact]),
+    # object files to link for this module. For most modules this contains one
+    # element, but for hs-boot modules it contains none, because the
+    # corresponding objects (.o-boot) are empty and shouldn't be linked.
+    "objects": provider_field(list[Artifact]),
+    # TODO[AH] track this module's package-name/id & package-db instead.
+    "db_deps": provider_field(list[Artifact]),
+    "package": provider_field(str),
+})
+
+# Module dependency graph transitive sets including package deps as leaves
+ModGraphTSet = transitive_set()
+
+GraphInfo = record(
+    graph = dict[str, list[str]],  # `dict[modname, list[modname]]`
+    graph_set = dict[str, ModGraphTSet],
+)
+
+ArtifactOutputMap = record(
+    outputs = dict[Artifact, OutputArtifact],
+)
+
+def _compiled_module_project_as_abi(mod: CompiledModuleInfo) -> cmd_args:
+    if mod.abi:
+        return cmd_args(mod.abi)
+    else:
+        return cmd_args()
+
+def _compiled_module_project_as_interfaces(mod: CompiledModuleInfo) -> cmd_args:
+    return cmd_args(mod.interfaces)
+
+def _compiled_module_project_as_hie_files(mod: CompiledModuleInfo) -> cmd_args:
+    return cmd_args(mod.hie_files)
+
+def _compiled_module_project_as_objects(mod: CompiledModuleInfo) -> cmd_args:
+    return cmd_args(mod.objects)
+
+def _compiled_module_reduce_as_packagedb_deps(children: list[dict[Artifact, None]], mod: CompiledModuleInfo | None) -> dict[Artifact, None]:
+    # TODO[AH] is there a better way to avoid duplicate package-dbs?
+    #   Using a projection instead would produce duplicates.
+    result = {db: None for db in mod.db_deps} if mod else {}
+    for child in children:
+        result.update(child)
+    return result
+
+CompiledModuleTSet = transitive_set(
+    args_projections = {
+        "abi": _compiled_module_project_as_abi,
+        "interfaces": _compiled_module_project_as_interfaces,
+        "hie_files": _compiled_module_project_as_hie_files,
+        "objects": _compiled_module_project_as_objects,
+    },
+    reductions = {
+        "packagedb_deps": _compiled_module_reduce_as_packagedb_deps,
+    },
+)
+
+DynamicCompileResultInfo = provider(fields = {
+    "modules": dict[str, CompiledModuleTSet],
+})
+
+# The type of the return value of the `_compile()` function.
+CompileResultInfo = record(
+    objects = field(list[Artifact]),
+    extra_objects = field(list[Artifact]),
+    interfaces = field(list[Artifact]),
+    extra_interfaces = field(list[Artifact]),
+    hie = field(list[Artifact]),
+    stubs = field(Artifact),
+    hashes = field(list[Artifact]),
+    producing_indices = field(bool),
+    module_tsets = field(DynamicValue),
+)
+
+PackagesInfo = record(
+    exposed_package_args = cmd_args,
+    packagedb_args = cmd_args,
+    local_packagedb_args = cmd_args,
+    extra_libs_args = cmd_args,
+    transitive_deps = field(HaskellLibraryInfoTSet),
+)
+
+# A record that holds module compilation results.
+# NOTE: extra_interfaces and extra_objects are needed to hold
+# dyn_hi/dyn_o artifacts built with static build. Those files
+# are needed for compiling modules with TH for one-shot mode,
+# unfortunately.
+HaskellModule = record(
+    name = field(str),
+    source = field(Artifact),
+    interfaces = field(list[Artifact]),
+    extra_interfaces = field(list[Artifact]),
+    hash = field(Artifact | None),
+    objects = field(list[Artifact]),
+    extra_objects = field(list[Artifact]),
+    hie_files = field(list[Artifact]),
+    stub_dir = field(Artifact | None),
+    prefix_dir = field(str),
+)
+
+def add_output_dirs(args: cmd_args, output_dir: cmd_args):
+    for dir in ["o", "hi", "hie", "dump"]:
+        args.add("-{}dir".format(dir), output_dir)
+
+def add_dynamic_too_if_required(is_worker_execute: bool, link_style: LinkStyle, args: cmd_args) -> bool:
+    if link_style in [LinkStyle("static_pic"), LinkStyle("static")] and not is_worker_execute:
+        args.add("-dynamic-too")
+        return True
+    else:
+        return False
+
+CommonCompileModuleArgs = record(
+    pkgname = field(str),
+    command = field(cmd_args),
+    args_for_file = field(cmd_args),
+    oneshot_args_for_file = field(cmd_args),
+    oneshot_wrapper_args = field(cmd_args),
+    common_args_file = field(Artifact),
+    package_env_args = field(cmd_args),
+    target_deps_args = field(cmd_args),
+    toolchain_package_db = field(dict[str, HaskellToolchainPackageDbTSet]),
+)
+
+# This _should_ be `tuple[Artifact, ResolvedDynamicValue]`, but:
+#     error: `tuple[]` is implemented only for `tuple[T, ...]`
+#
+# This _could_ be `tuple[Artifact | ResolvedDynamicValue, ...]` but
+# `buildifier` hard-errors when `...` is used.
+DirectDep = typing.Any
+
+def direct_dep_artifact(dep: DirectDep) -> Artifact:
+    """Get the `Artifact` out of a `DirectDep`.
+
+    `DirectDep` is `Any`, so we provide type-annotated accessors for
+    `DirectDep` fields.
+    """
+    return dep[0]
+
+def direct_dep_compile_result(dep: DirectDep) -> DynamicCompileResultInfo:
+    """Get the `DynamicCompileResultInfo` out of a `DirectDep`.
+
+    `DirectDep` is `Any`, so we provide type-annotated accessors for
+    `DirectDep` fields.
+    """
+    return dep[1].providers[DynamicCompileResultInfo]
+
+IndexedPackageDeps = record(
+    # this will be deprecated.
+    toolchain_deps = list[str],
+    # this unified package_deps will be used later on.
+    package_deps = list[str],
+    exposed_package_modules = list[CompiledModuleTSet],
+    exposed_package_dbs = list[Artifact],
+)
+
+DepsByNameInfo = record(
+    direct = dict[str, DirectDep],
+    toolchain = dict[str, None],
+)
+
+ModulePackageDeps = record(
+    packages = dict[str, list[str]],  # `dict[pkgname, list[modname]]`
+)
+
+def categorize_package_deps(
+        *,
+        module_name: str,
+        module_package_deps: ModulePackageDeps,
+        deps_by_name: DepsByNameInfo) -> IndexedPackageDeps:
+    toolchain_deps = []
+    exposed_package_modules = []
+    exposed_package_dbs = []
+
+    for (dep_pkgname, dep_modules) in module_package_deps.packages.items():
+        if dep_pkgname in deps_by_name.toolchain:
+            toolchain_deps.append(dep_pkgname)
+        elif dep_pkgname in deps_by_name.direct:
+            direct_dep = deps_by_name.direct[dep_pkgname]
+
+            exposed_package_dbs.append(direct_dep_artifact(direct_dep))
+
+            for dep_modname in dep_modules:
+                exposed_package_modules.append(direct_dep_compile_result(direct_dep).modules[dep_modname])
+        else:
+            fail("Unknown library dependency '{}' for module '{}'. Add the library to the `deps` attribute".format(dep_pkgname, module_name))
+
+    return IndexedPackageDeps(
+        toolchain_deps = toolchain_deps,
+        package_deps = [],
+        exposed_package_modules = exposed_package_modules,
+        exposed_package_dbs = exposed_package_dbs,
+    )

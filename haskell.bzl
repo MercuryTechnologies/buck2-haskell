@@ -54,12 +54,15 @@ load(
 )
 load(
     ":compile.bzl",
-    "CompileResultInfo",
-    "DynamicCompileResultInfo",
     "compile",
     "get_extra_lib_info",
     "target_metadata",
     "target_skeleton",
+)
+load(
+    ":compile_common.bzl",
+    "CompileResultInfo",
+    "DynamicCompileResultInfo",
 )
 load(
     ":ghc_plugin.bzl",
