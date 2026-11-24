@@ -107,7 +107,6 @@ def worker_metadata_ghc_args(
     ghc_args.add(cmd_args(sources))
     return makefile
 
-
 # The metadata step through the worker: its build plan for the unit.
 def worker_run_metadata(
         actions: AnalysisActions,
@@ -126,6 +125,7 @@ def worker_run_metadata(
     md_args = cmd_args()
     md_args.add("-M")
     md_args.add("--ghc-dir", haskell_toolchain.ghc_dir)
+
     # We use the artifact suffix to produce different workers for each
     # combination of link_style and enable_profiling. The worker does not
     # support mixing requests with variations of these parameters.
@@ -145,6 +145,7 @@ def worker_run_metadata(
     md_args.add(cmd_args(ghc_args_file, prepend = "--ghc-args", hidden = [output, makefile.as_output()]))
     if arg.per_module_flags_json:
         md_args.add("--per-module-flags", arg.per_module_flags_json)
+
     # See NOTE [the worker in action keys].
     md_args.add(cmd_args(hidden = worker_key_inputs(arg.worker)))
 
@@ -162,7 +163,6 @@ def worker_run_metadata(
         local_only = True,
     )
 
-
 # Plugin flags for the worker's build-plan step, which records them in the
 # unit's DynFlags for the compile step. Adds the plugins' toolchain
 # libraries to `toolchain_libs`.
@@ -173,20 +173,24 @@ def worker_metadata_plugin_flags(
         link_suffix: str,
         prof_suffix: str) -> (cmd_args, Artifact | None):
     _plugin_flags = compute_plugin_flags(ctx, link_style)
+
     # combine pkg_flags dictionaries
     all_pkg_flags = dict(_plugin_flags.unit.pkg_flags)
     for per_module_plugin_flags in _plugin_flags.per_module.values():
         all_pkg_flags.update(per_module_plugin_flags.pkg_flags)
+
     # convert combined pkg_flags to cmd_args
     per_module_pkgs_args = cmd_args()
     for args in all_pkg_flags.values():
         per_module_pkgs_args.add(args)
+
     # Note how we skip the hidden inputs of the plugins, they should be
     # needed only by the compile step.
     worker_plugin_flags = cmd_args(per_module_pkgs_args, _plugin_flags.unit.mod_flags)
     for name in _plugin_flags.plugin_toolchain_deps:
         if name not in toolchain_libs:
             toolchain_libs.append(name)
+
     # Create a JSON file mapping module names to their per-module GHC mod_flags
     # (e.g. -fplugin=..., -fplugin-opt=...) for the worker build-plan step.
     _per_module_plugin_flags = {
@@ -201,7 +205,6 @@ def worker_metadata_plugin_flags(
     else:
         per_module_flags_json = None
     return (worker_plugin_flags, per_module_flags_json)
-
 
 # A module's compile arguments in the worker's make mode, added to
 # `wrapper_args_for_file`. Gives the ABI hash inputs and the dep files.
@@ -248,4 +251,3 @@ def worker_compile_module_args(
         "abi": abi_tag,
     }
     return (abi_hash_inputs, dep_files)
-

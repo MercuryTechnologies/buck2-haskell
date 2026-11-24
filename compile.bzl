@@ -38,9 +38,9 @@ load(
     "DepsByNameInfo",
     "DirectDep",
     "DynamicCompileResultInfo",
+    "DynamicDoCompileOptions",
     "GraphInfo",
     "HaskellModule",
-    "IndexedPackageDeps",
     "MetadataParams",
     "MetadataUnitParams",
     "ModGraphTSet",
@@ -50,8 +50,16 @@ load(
     "add_dynamic_too_if_required",
     "add_output_dirs",
     "categorize_package_deps",
-    "direct_dep_artifact",
-    "direct_dep_compile_result",
+)
+load(
+    ":compile_oneshot.bzl",
+    "categorize_package_deps_oneshot",
+    "oneshot_compile_module_args",
+    "oneshot_module_argsfiles",
+    "oneshot_package_env_args",
+    "oneshot_run_metadata",
+    "oneshot_target_deps_args",
+    "oneshot_unit_args",
 )
 load(
     ":compile_worker.bzl",
@@ -61,6 +69,14 @@ load(
     "worker_metadata_ghc_args",
     "worker_metadata_plugin_flags",
     "worker_run_metadata",
+)
+load(
+    ":ghc_plugin.bzl",
+    "PluginFlags",
+    "PluginParams",
+    "pkg_flags_as_cmd_args",
+    "plugin_flags_as_cmd_args",
+    "plugin_params_per_module_as_cmd_args",
 )
 load(
     ":library_info.bzl",
@@ -74,7 +90,6 @@ load(
 load(
     ":link_info.bzl",
     "GhcLinkableInfo",
-    "HaskellLinkGroupInfo",
     "HaskellLinkGroupProvider",
     "HaskellLinkInfo",
     "get_link_infos_from_extra_lib_info",
@@ -88,14 +103,6 @@ load(
     "HaskellToolchainLibrary",
     "HaskellToolchainPackageDbTSet",
     "augment_toolchain_package_db",
-)
-load(
-    ":ghc_plugin.bzl",
-    "PluginFlags",
-    "PluginParams",
-    "pkg_flags_as_cmd_args",
-    "plugin_params_per_module_as_cmd_args",
-    "plugin_flags_as_cmd_args",
 )
 load(
     ":util.bzl",
@@ -115,40 +122,6 @@ load(
     "output_extensions",
     "src_to_module_name",
     "srcs_to_pairs",
-)
-
-_DynamicDoCompileOptions = record(
-    artifact_suffix = str,
-    compiler_flags = list[typing.Any],  # Arguments.
-    ghc_rts_flags = list[typing.Any],  # Arguments.
-    deps = list[Dependency],
-    direct_extra_libs = list[Dependency],
-    direct_deps_info = list[HaskellLibraryInfoTSet],
-    direct_deps_link_info = list[HaskellLinkInfo],
-    haskell_direct_deps_lib_infos = list[HaskellLibraryInfo],
-    enable_haddock = bool,
-    enable_profiling = bool,
-    external_tool_paths = list[RunInfo],
-    ghc_wrapper = RunInfo,
-    haskell_toolchain = HaskellToolchainInfo,
-    linker_info = typing.Any,
-    label = Label,
-    link_style = LinkStyle,
-    link_args = ArgLike,
-    main = str | None,
-    md_file = Artifact,
-    modules = dict[str, HaskellModule],
-    pkgname = str,
-    sources = list[typing.Any],  # Source.
-    sources_deps = dict[typing.Any, list[typing.Any]],  # Source -> list[Source].
-    srcs_envs = dict[typing.Any, dict[str, typing.Any]],  # Source -> (str -> Argument).
-    toolchain_deps_by_name = dict[str, None],
-    worker = WorkerInfo | None,
-    allow_worker = bool,
-    is_worker_execute = bool,
-    allow_cache_upload = bool,
-    link_group_libs = list[HaskellLinkGroupInfo],
-    plugin_params = PluginParams,
 )
 
 def _strip_prefix(prefix: str, s: str) -> str:
@@ -422,42 +395,14 @@ def _dynamic_target_metadata_impl(
             makefile = makefile,
         )
     else:
-        md_args = cmd_args()
-
-        md_args.add("--ghc", haskell_toolchain.compiler)
-
-        md_args.add(cmd_args(ghc_args, format = "--ghc-arg={}"))
-
-        md_args.add(cmd_args(arg.sources, format = "--source={}"))
-
-        md_args.add("--source-prefix", arg.strip_prefix)
-
-        md_args.add("--output", output)
-
-        md_args.add(buck2_args)
-        md_args.add("--unit-buck-args", buck_args_file)
-
-        md_args.add("--unit-args", ghc_args_file)
-
-        # We won't need to look at the ghc argsfile later, but the user might!
-        md_args.add("--use-ghc-args-file-at", actions.declare_output("ghc-args").as_output())
-
-        if arg.per_module_flags_json:
-            md_args.add("--per-module-flags", arg.per_module_flags_json)
-
-        md_args_outer = cmd_args(arg.md_gen)
-        md_args_outer.add(at_argfile(
-            actions = actions,
-            name = "dynamic_target_metadata_args",
-            args = md_args,
-            allow_args = True,
-        ))
-
-        actions.run(
-            md_args_outer,
-            category = "haskell_metadata",
-            identifier = arg.suffix if arg.suffix else None,
-            allow_cache_upload = arg.allow_cache_upload,
+        oneshot_run_metadata(
+            actions,
+            arg = arg,
+            ghc_args = ghc_args,
+            buck2_args = buck2_args,
+            buck_args_file = buck_args_file,
+            ghc_args_file = ghc_args_file,
+            output = output,
         )
 
     return []
@@ -739,45 +684,6 @@ def get_packages_info(
         transitive_deps = libs,
     )
 
-def make_package_env(
-        *,
-        actions: AnalysisActions,
-        haskell_toolchain: HaskellToolchainInfo,
-        label: Label,
-        link_style: LinkStyle,
-        enable_profiling: bool,
-        allow_worker: bool,
-        worker: WorkerInfo | None,
-        packagedb_args: cmd_args) -> Artifact:
-    # TODO[AH] Avoid duplicates and share identical env files.
-    #   The set of package-dbs can be known at the package level, not just the
-    #   module level. So, we could generate this file outside of the
-    #   dynamic_output action.
-    package_env_file = actions.declare_output(".".join([
-        label.name,
-        "package-db",
-        output_extensions(link_style, enable_profiling)[1],
-        "env",
-    ]))
-    package_env = cmd_args(delimiter = "\n")
-
-    is_worker_execute = check_is_worker_execute(worker, allow_worker, haskell_toolchain.use_worker)
-    if not is_worker_execute:
-        package_env.add(cmd_args(
-            packagedb_args,
-            format = "package-db {}",
-        ).relative_to(package_env_file, parent = 1))
-    actions.write(
-        package_env_file,
-        package_env,
-    )
-    return package_env_file
-
-# Only add RTS argument list markers if the attribute was specified and is nonempty.
-def add_rts_flags(args: cmd_args, flags: None | list[str]):
-    if flags:
-        args.add(["+RTS"] + flags + ["-RTS"])
-
 # Arguments interpreted by `ghc_wrapper` or the worker.
 # Since the worker receives arguments in gRPC requests, there is no executable at the head of the list.
 # The worker does not need to invoke GHC as a subprocess, so `--ghc` is not needed.
@@ -802,32 +708,6 @@ def _common_compile_wrapper_args(
 
     return args
 
-def _categorize_package_deps_oneshot(
-        *,
-        module_name: str,
-        graph_info: GraphInfo,
-        deps_by_name: DepsByNameInfo) -> IndexedPackageDeps:
-    tset = graph_info.graph_set.get(module_name)
-
-    categorized = categorize_package_deps(
-        module_name = module_name,
-        module_package_deps = ModulePackageDeps(packages = tset.value[1] if tset else {}),
-        deps_by_name = deps_by_name,
-    )
-
-    package_deps = []
-    if tset != None:
-        for (p, _) in tset.traverse():
-            if p[0] == "_":
-                package_deps.append(p[1:])
-
-    return IndexedPackageDeps(
-        toolchain_deps = categorized.toolchain_deps,
-        package_deps = package_deps,
-        exposed_package_modules = categorized.exposed_package_modules,
-        exposed_package_dbs = categorized.exposed_package_dbs,
-    )
-
 # This function is from prelude//cxx/preprocessor.bzl only with ctx.actions -> actions
 def cxx_merge_cpreprocessors_actions(actions: AnalysisActions, own: list[CPreprocessor], xs: list[CPreprocessorInfo]) -> CPreprocessorInfo:
     kwargs = {"children": [x.set for x in xs]}
@@ -840,7 +720,7 @@ def cxx_merge_cpreprocessors_actions(actions: AnalysisActions, own: list[CPrepro
 def _common_compile_module_args(
         actions: AnalysisActions,
         *,
-        arg: _DynamicDoCompileOptions,
+        arg: DynamicDoCompileOptions,
         incremental: bool,
         direct_deps_by_name: dict[str, DirectDep],
         pkg_deps: ResolvedDynamicValue | None) -> CommonCompileModuleArgs:
@@ -883,12 +763,7 @@ def _common_compile_module_args(
     command = _common_compile_wrapper_args(arg.ghc_wrapper, arg.haskell_toolchain, arg.pkgname, is_worker_execute, get_artifact_suffix(arg.link_style, arg.enable_profiling))
 
     if not is_worker_execute:
-        # Some rules pass in RTS (e.g. `+RTS ... -RTS`) options for GHC, which can't
-        # be parsed when inside an argsfile.
-        add_rts_flags(oneshot_wrapper_args, arg.haskell_toolchain.ghc_rts_flags)
-        add_rts_flags(oneshot_wrapper_args, arg.ghc_rts_flags)
-
-        oneshot_args_for_file.add("-c")
+        oneshot_unit_args(arg, oneshot_wrapper_args, oneshot_args_for_file)
 
     # Add args from preprocess-able inputs.
     inherited_pre = cxx_inherited_preprocessor_infos(arg.deps)
@@ -904,70 +779,18 @@ def _common_compile_module_args(
     if is_worker_execute:
         package_env_args = cmd_args()
     else:
-        # Add -package-db and -package/-expose-package flags for each Haskell
-        # library dependency.
-
-        libs = actions.tset(HaskellLibraryInfoTSet, children = arg.direct_deps_info)
-
-        direct_toolchain_libs = [
-            dep[HaskellToolchainLibrary].name
-            for dep in arg.deps
-            if HaskellToolchainLibrary in dep
-        ]
-        transitive_toolchain_libs = transitive_toolchain_libraries(libs)
-        toolchain_package_db = augment_toolchain_package_db(
+        (package_env_args, toolchain_package_db) = oneshot_package_env_args(
             actions,
-            toolchain_package_db,
-            [dep[HaskellToolchainLibrary] for dep in arg.deps if HaskellToolchainLibrary in dep] +
-            transitive_toolchain_libs,
-        )
-        toolchain_libs = direct_toolchain_libs + [p.name for p in transitive_toolchain_libs] + arg.plugin_params.plugin_toolchain_deps
-
-        toolchain_package_db_tset = actions.tset(
-            HaskellToolchainPackageDbTSet,
-            children = [toolchain_package_db[name] for name in toolchain_libs if name in toolchain_package_db],
-        )
-
-        if incremental:
-            packagedb_args = cmd_args(libs.project_as_args("empty_package_db"))
-        else:
-            all_link_group_ids = [l.id for lg in arg.link_group_libs for l in lg.libraries]
-            packagedb_args = cmd_args()
-            for d in list(libs.traverse()):
-                if d.name in all_link_group_ids:
-                    packagedb_args.add(cmd_args(d.empty_db))
-                else:
-                    packagedb_args.add(cmd_args(d.db))
-        for lg in arg.link_group_libs:
-            packagedb_args.add(cmd_args(lg.db))
-
-        packagedb_args.add(toolchain_package_db_tset.project_as_args("toolchain_package_db"))
-
-        package_env_file = make_package_env(
-            actions = actions,
-            haskell_toolchain = arg.haskell_toolchain,
-            label = arg.label,
-            link_style = arg.link_style,
-            enable_profiling = arg.enable_profiling,
-            allow_worker = arg.allow_worker,
-            worker = arg.worker,
-            packagedb_args = packagedb_args,
-        )
-        package_env_args = cmd_args(
-            package_env_file,
-            prepend = "-package-env",
-            hidden = packagedb_args,
+            arg = arg,
+            incremental = incremental,
+            toolchain_package_db = toolchain_package_db,
         )
 
     # target-level dependencies. needed for non-incremental build.
     target_deps_args = cmd_args()
 
     if not is_worker_execute:
-        for pkg in arg.toolchain_deps_by_name:
-            target_deps_args.add(cmd_args(pkg, prepend = "-package"))
-
-        for pkg in direct_deps_by_name:
-            target_deps_args.add(cmd_args(pkg, prepend = "-package"))
+        oneshot_target_deps_args(target_deps_args, arg.toolchain_deps_by_name, direct_deps_by_name)
 
     # This file is passed as hidden dependencies for make-mode persistent worker
     # since unit params are loaded only once per unit, so the params are not passed
@@ -990,106 +813,6 @@ def _common_compile_module_args(
         target_deps_args = target_deps_args,
         toolchain_package_db = toolchain_package_db,
     )
-
-# Arguments for GHC when running in oneshot mode.
-def _compile_oneshot_args(
-        actions: AnalysisActions,
-        common_args: CommonCompileModuleArgs,
-        is_worker_execute: bool,
-        link_style: LinkStyle,
-        link_args: ArgLike,
-        enable_th: bool,
-        module: HaskellModule,
-        md_file: Artifact,
-        outputs: ArtifactOutputMap,
-        artifact_suffix: str,
-        package_deps: list[str],
-        packagedb_tag: ArtifactTag) -> cmd_args:
-    args = cmd_args()
-    args.add(packagedb_tag.tag_artifacts(common_args.package_env_args))
-
-    outputs_dict = outputs.outputs
-    objects = [outputs_dict[obj] for obj in module.objects]
-    extra_objects = [outputs_dict[obj] for obj in module.extra_objects]
-    his = [outputs_dict[hi] for hi in module.interfaces]
-    extra_his = [outputs_dict[hi] for hi in module.extra_interfaces]
-    hies = [outputs_dict[hie] for hie in module.hie_files]
-
-    args.add("-o", objects[0])
-    if not hies:
-        args.add(cmd_args("-ohi", his[0]))
-    else:
-        args.add(cmd_args("-ohi", his[0], hidden = [hies[0]]))
-
-    output_dir = cmd_args([cmd_args(md_file, ignore_artifacts = True, parent = 1), module.prefix_dir], delimiter = "/")
-    add_output_dirs(args, output_dir)
-
-    if enable_th:
-        args.add("-fprefer-byte-code")
-
-    if module.stub_dir != None:
-        stubs = outputs_dict[module.stub_dir]
-        args.add("-stubdir", stubs)
-
-    is_dynamic_too_added = add_dynamic_too_if_required(is_worker_execute, link_style, args)
-    if is_dynamic_too_added:
-        args.add("-dyno", extra_objects[0])
-        args.add("-dynohi", extra_his[0])
-
-    args.add(link_args)
-
-    args.add(
-        cmd_args(
-            cmd_args(md_file, format = "-i{}", ignore_artifacts = True, parent = 1),
-            "/",
-            module.prefix_dir,
-            delimiter = "",
-        ),
-    )
-
-    args.add(cmd_args(package_deps, prepend = "-package"))
-
-    args.add(module.source)
-    return args
-
-# Arguments for `ghc_wrapper` or the worker when running in oneshot mode.
-def _wrapper_oneshot_args(
-        actions: AnalysisActions,
-        link_style: LinkStyle,
-        enable_profiling: bool,
-        label: Label,
-        module_name: str,
-        dependency_modules: CompiledModuleTSet,
-        src_envs: None | dict[str, ArgLike],
-        packagedb_tag: ArtifactTag):
-    args = cmd_args()
-    args.add(cmd_args(dependency_modules.reduce("packagedb_deps").keys(), prepend = "--buck2-package-db"))
-
-    dep_file = actions.declare_output(".".join([
-        label.name,
-        module_name or "pkg",
-        "package-db",
-        output_extensions(link_style, enable_profiling)[1],
-        "dep",
-    ])).as_output()
-    tagged_dep_file = packagedb_tag.tag_artifacts(dep_file)
-    args.add("--buck2-packagedb-dep", tagged_dep_file)
-
-    # Environment variables are configured per module, and they are global to a process.
-    # The worker runs in a single process per target or build, so these would be shared with other modules.
-    # Furthermore, lots of entries here would cause high memory usage spikes in the worker, since these have to be
-    # decoded as Strings.
-    if src_envs:
-        for k, v in src_envs.items():
-            args.add(cmd_args(
-                k,
-                format = "--extra-env-key={}",
-            ))
-            args.add(cmd_args(
-                v,
-                format = "--extra-env-value={}",
-            ))
-    return args
 
 # Arguments for `ghc_wrapper` or the worker needed in both modes.
 def _shared_wrapper_args(
@@ -1138,7 +861,7 @@ def _compile_module(
             deps_by_name = deps_by_name,
         )
     else:
-        categorized_package_deps = _categorize_package_deps_oneshot(
+        categorized_package_deps = categorize_package_deps_oneshot(
             module_name = module_name,
             graph_info = graph_info,
             deps_by_name = deps_by_name,
@@ -1202,37 +925,28 @@ def _compile_module(
             wrapper_args_for_file = wrapper_args_for_file,
         )
     else:
-        compile_args_for_file.add(common_args.oneshot_args_for_file)
-        compile_args_for_file.add(_compile_oneshot_args(
+        dep_files = oneshot_compile_module_args(
             actions,
             common_args = common_args,
             is_worker_execute = is_worker_execute,
             link_style = link_style,
             link_args = link_args,
             enable_th = enable_th,
+            enable_profiling = enable_profiling,
+            label = label,
+            module_name = module_name,
             module = module,
             md_file = md_file,
             outputs = outputs,
             artifact_suffix = artifact_suffix,
-            package_deps = categorized_package_deps.package_deps,
-            packagedb_tag = packagedb_tag,
-        ))
-
-        wrapper_args_for_file.add(_wrapper_oneshot_args(
-            actions,
-            link_style = link_style,
-            enable_profiling = enable_profiling,
-            label = label,
-            module_name = module_name,
+            categorized_package_deps = categorized_package_deps,
             dependency_modules = dependency_modules,
             src_envs = src_envs,
+            abi_tag = abi_tag,
             packagedb_tag = packagedb_tag,
-        ))
-
-        dep_files = {
-            "abi": abi_tag,
-            "packagedb": packagedb_tag,
-        }
+            compile_args_for_file = compile_args_for_file,
+            wrapper_args_for_file = wrapper_args_for_file,
+        )
 
     # Add per-module plugin flags (from per_module_plugins).
     # These are module-specific flags that we add after the unit-level compiler_flags
@@ -1251,18 +965,7 @@ def _compile_module(
     category_prefix = "haskell_compile_" + artifact_suffix.replace("-", "_")
 
     if not is_worker_execute:
-        wrapper_args_for_file.add(cmd_args(argfile(
-            actions = actions,
-            name = "{}_{}_ghc.argsfile".format(category_prefix, module_name),
-            args = compile_args_for_file,
-            allow_args = True,
-        ), prepend = "--ghc-argsfile"))
-        compile_cmd_args.add(at_argfile(
-            actions = actions,
-            name = "{}_{}.argsfile".format(category_prefix, module_name),
-            args = wrapper_args_for_file,
-            allow_args = True,
-        ))
+        oneshot_module_argsfiles(actions, category_prefix, module_name, compile_args_for_file, wrapper_args_for_file, compile_cmd_args)
     else:
         # TODO: Is there a reason we can't use argfiles when using the worker?
         compile_cmd_args.add(wrapper_args_for_file)
@@ -1330,7 +1033,7 @@ def _compile_incr(
         # Note: `module_tsets` is always empty in practice, but this must
         # correspond to `DynamicCompileResultInfo.modules`.
         module_tsets: DynamicCompileResultInfo,
-        arg: _DynamicDoCompileOptions,
+        arg: DynamicDoCompileOptions,
         common_args: CommonCompileModuleArgs,
         graph_info: GraphInfo,
         mapped_modules: dict[str, HaskellModule],
@@ -1412,6 +1115,7 @@ def compile_args_for_non_incr(
 
     args.add("-fbyte-code-and-object-code")
     args.add("-fprefer-byte-code")
+
     # -fpackage-db-byte-code only needed for mercury-ghc 9.10
     if haskell_toolchain.compiler_major_version.startswith("9.10."):
         args.add("-fpackage-db-byte-code")
@@ -1508,7 +1212,7 @@ def _make_module_tsets_non_incr(
         direct_deps_by_name: dict[str, DirectDep],
         name: str,
         pkgname: str) -> CompiledModuleTSet:
-    categorized_package_deps = _categorize_package_deps_oneshot(
+    categorized_package_deps = categorize_package_deps_oneshot(
         module_name = name,
         graph_info = graph_info,
         deps_by_name = DepsByNameInfo(
@@ -1544,7 +1248,7 @@ def _compile_non_incr(
         # Note: `module_tsets` is always empty in practice, but this must
         # correspond to `DynamicCompileResultInfo.modules`.
         module_tsets: DynamicCompileResultInfo,
-        arg: _DynamicDoCompileOptions,
+        arg: DynamicDoCompileOptions,
         common_args: CommonCompileModuleArgs,
         graph_info: GraphInfo,
         mapped_modules: dict[str, HaskellModule],
@@ -1628,7 +1332,7 @@ def _dynamic_do_compile_impl(
         actions: AnalysisActions,
         incremental: bool,
         md_file: ArtifactValue,
-        arg: _DynamicDoCompileOptions,
+        arg: DynamicDoCompileOptions,
         pkg_deps: ResolvedDynamicValue | None,
         outputs_dict: dict[Artifact, OutputArtifact],
         direct_deps_by_name: dict[str, DirectDep]) -> list[Provider]:
@@ -1725,7 +1429,7 @@ _dynamic_do_compile = dynamic_actions(
     attrs = {
         "incremental": dynattrs.value(bool),
         "md_file": dynattrs.artifact_value(),
-        "arg": dynattrs.value(_DynamicDoCompileOptions),
+        "arg": dynattrs.value(DynamicDoCompileOptions),
         "pkg_deps": dynattrs.option(dynattrs.dynamic_value()),
         "outputs_dict": dynattrs.dict(Artifact, dynattrs.output()),
         "direct_deps_by_name": dynattrs.dict(str, dynattrs.tuple(dynattrs.value(Artifact), dynattrs.dynamic_value())),
@@ -1832,7 +1536,7 @@ def compile(
             info.value.name: (info.value.empty_db, info.value.dynamic[enable_profiling])
             for info in direct_deps_info
         },
-        arg = _DynamicDoCompileOptions(
+        arg = DynamicDoCompileOptions(
             artifact_suffix = artifact_suffix,
             compiler_flags = ctx.attrs.compiler_flags,
             ghc_rts_flags = ctx.attrs.ghc_rts_flags,

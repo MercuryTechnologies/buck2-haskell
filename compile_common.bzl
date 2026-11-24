@@ -10,8 +10,10 @@
 # compile_oneshot.bzl and compile_worker.bzl load it; it loads none of them.
 
 load("@prelude//linking:link_info.bzl", "LinkStyle")
+load("@prelude//utils:arglike.bzl", "ArgLike")
+load(":ghc_plugin.bzl", "PluginParams")
 load(":library_info.bzl", "HaskellLibraryInfo", "HaskellLibraryInfoTSet")
-load(":link_info.bzl", "HaskellLinkInfo")
+load(":link_info.bzl", "HaskellLinkGroupInfo", "HaskellLinkInfo")
 load(":toolchain.bzl", "HaskellToolchainInfo", "HaskellToolchainPackageDbTSet")
 
 CompiledModuleInfo = provider(fields = {
@@ -253,4 +255,38 @@ MetadataParams = record(
     # JSON file mapping module names to lists of per-module GHC mod_flags (e.g. -fplugin=...).
     # Passed to the build-plan step and to generate_target_metadata.py.
     per_module_flags_json = field(Artifact | None, default = None),
+)
+
+DynamicDoCompileOptions = record(
+    artifact_suffix = str,
+    compiler_flags = list[typing.Any],  # Arguments.
+    ghc_rts_flags = list[typing.Any],  # Arguments.
+    deps = list[Dependency],
+    direct_extra_libs = list[Dependency],
+    direct_deps_info = list[HaskellLibraryInfoTSet],
+    direct_deps_link_info = list[HaskellLinkInfo],
+    haskell_direct_deps_lib_infos = list[HaskellLibraryInfo],
+    enable_haddock = bool,
+    enable_profiling = bool,
+    external_tool_paths = list[RunInfo],
+    ghc_wrapper = RunInfo,
+    haskell_toolchain = HaskellToolchainInfo,
+    linker_info = typing.Any,
+    label = Label,
+    link_style = LinkStyle,
+    link_args = ArgLike,
+    main = str | None,
+    md_file = Artifact,
+    modules = dict[str, HaskellModule],
+    pkgname = str,
+    sources = list[typing.Any],  # Source.
+    sources_deps = dict[typing.Any, list[typing.Any]],  # Source -> list[Source].
+    srcs_envs = dict[typing.Any, dict[str, typing.Any]],  # Source -> (str -> Argument).
+    toolchain_deps_by_name = dict[str, None],
+    worker = WorkerInfo | None,
+    allow_worker = bool,
+    is_worker_execute = bool,
+    allow_cache_upload = bool,
+    link_group_libs = list[HaskellLinkGroupInfo],
+    plugin_params = PluginParams,
 )
