@@ -1,2 +1,4 @@
 body { font-family: sans-serif; margin: 2rem; }
 #count { font-weight: bold; margin-left: 0.5rem; }
+canvas { display: block; max-width: 100%; border-radius: 6px; cursor: crosshair; background: #10131a; }
+.hidden { display: none; }

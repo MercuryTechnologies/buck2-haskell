@@ -82,3 +82,39 @@ sh_test(
     ],
     compatible_with = ["root//constraints/codegen:codegen[javascript]"],
 )
+
+# Bouncing balls on a canvas: the canvas API through the FFI, the frame loop
+# on requestAnimationFrame, and the physics in plain Haskell.
+haskell_binary(
+    name = "bounce",
+    src_main = "Bounce.hs",
+    srcs = [
+        "Balls.hs",
+        "Bounce.hs",
+        "Canvas.hs",
+        "Dom.hs",
+    ],
+    link_style = "static",
+    deps = [":base"],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+haskell_js_bundle(
+    name = "bounce_page",
+    binary = ":bounce",
+    index_html = "bounce.html",
+    srcs = ["style.css"],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+# Loads the page in headless Chromium, which adds five balls and runs 60
+# frames, and checks the count and that the canvas was painted.
+sh_test(
+    name = "bounce_test",
+    test = "bounce_test.sh",
+    args = [
+        "$(location :bounce_page)",
+        "$(exe :chromium)",
+    ],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
