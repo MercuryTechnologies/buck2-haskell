@@ -1,4 +1,4 @@
-load("@buck2-haskell//:defs.bzl", "haskell_library", "haskell_toolchain_library")
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_library", "haskell_toolchain_library")
 
 # Build with GHC's JavaScript backend:
 #   buck2 build -m ghc910 -m javascript buck2-haskell//examples/javascript:...
@@ -20,6 +20,19 @@ haskell_library(
     deps = [
         ":base",
         ":template-haskell",
+    ],
+    compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+# A program that uses both, run in node: `buck2 run` it, or `node` its
+# `.jsexe/all.js`.
+haskell_binary(
+    name = "hello",
+    srcs = ["Main.hs"],
+    link_style = "static",
+    deps = [
+        ":base",
+        ":lib",
     ],
     compatible_with = ["root//constraints/codegen:codegen[javascript]"],
 )

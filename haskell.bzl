@@ -59,6 +59,7 @@ load(
     "target_metadata",
     "target_skeleton",
 )
+load(":codegen.bzl", "toolchain_codegen")
 load(
     ":compile_common.bzl",
     "CompileResultInfo",
@@ -1495,6 +1496,9 @@ _DynamicLinkBinaryOptions = record(
     # Haskell Library TSet
     haskell_library_tset = TransitiveSet,
     allow_cache_upload = bool,
+    # The binary's own unit, which GHC's JavaScript linker resolves the
+    # binary's modules by.
+    unit_id = str,
 )
 
 def _dynamic_link_binary_impl(
@@ -1504,15 +1508,18 @@ def _dynamic_link_binary_impl(
         module_tsets: ResolvedDynamicValue | None,
         output: OutputArtifact,
         output_symlink_dir: OutputArtifact | None,
+        output_jsexe: OutputArtifact | None,
         arg: _DynamicLinkBinaryOptions) -> list[Provider]:
     link_args = arg.link_args.copy()  # link is already frozen, make a copy
     link_style = arg.link_style
     link_cmd_hidden = []
+    is_javascript = toolchain_codegen(arg.haskell_toolchain) == "javascript"
 
     toolchain_package_db = pkg_deps.providers[DynamicHaskellToolchainPackageDbInfo].toolchain_packages
 
     # Extra flags that can be dynamically resolved. For example, -rpath /nix/store/...
-    for dyn in extra_lib_dyns:
+    # A JavaScript link has no native linker to pass them to.
+    for dyn in ([] if is_javascript else extra_lib_dyns):
         fs = dyn.providers[ExtraGhcLinkerFlagsInfo].flags
         link_args.add(cmd_args(cmd_args(cmd_args(fs, delimiter = ","), format = "-Wl,{}"), prepend = "-optl"))
 
@@ -1600,6 +1607,14 @@ def _dynamic_link_binary_impl(
     link_args.add(arg.haskell_toolchain.linker_flags)
     link_args.add(arg.linker_flags)
 
+    if is_javascript:
+        # GHC's JavaScript linker resolves the program's modules by their
+        # unit, so it has to know the binary's own.
+        link_args.add("-this-unit-id", arg.unit_id)
+
+        # It writes `NAME.jsexe/` beside the launcher `NAME`.
+        link_cmd_hidden.append(output_jsexe)
+
     link_args.add("-o", output)
 
     artifact_suffix = get_artifact_suffix(arg.link_style, arg.enable_profiling)
@@ -1674,6 +1689,7 @@ _dynamic_link_binary = dynamic_actions(
         "module_tsets": dynattrs.option(dynattrs.dynamic_value()),
         "output": dynattrs.output(),
         "output_symlink_dir": dynattrs.option(dynattrs.output()),
+        "output_jsexe": dynattrs.option(dynattrs.output()),
     },
 )
 
@@ -1765,6 +1781,18 @@ def _haskell_executable(ctx: AnalysisContext) -> HaskellExecutableOutput:
     toolchain_libs = [dep[HaskellToolchainLibrary].name for dep in attr_deps(ctx) if HaskellToolchainLibrary in dep]
 
     output = ctx.actions.declare_output(ctx.label.name)
+
+    # A JavaScript program is a launcher, a Node.js script, and the
+    # directory of the page that runs it, NAME.jsexe/ (all.js, index.html,
+    # runmain.js, ...). It links statically, as there are no shared
+    # libraries of JavaScript objects.
+    if toolchain_codegen(haskell_toolchain) == "javascript":
+        if link_style == LinkStyle("shared"):
+            fail("{}: a JavaScript program links statically; set `link_style = \"static\"`".format(ctx.label))
+        output_jsexe = ctx.actions.declare_output(ctx.label.name + ".jsexe", dir = True)
+    else:
+        output_jsexe = None
+
     link_args = cmd_args()
 
     objects = {}
@@ -1874,6 +1902,7 @@ def _haskell_executable(ctx: AnalysisContext) -> HaskellExecutableOutput:
         module_tsets = compiled.module_tsets if ctx.attrs.link_haskell_objects_at_once else None,
         output = output.as_output(),
         output_symlink_dir = output_symlink_dir.as_output() if output_symlink_dir else None,
+        output_jsexe = output_jsexe.as_output() if output_jsexe else None,
         arg = _DynamicLinkBinaryOptions(
             label = label,
             deps = attr_deps(ctx),
@@ -1893,6 +1922,7 @@ def _haskell_executable(ctx: AnalysisContext) -> HaskellExecutableOutput:
             toolchain_libs = toolchain_libs,
             haskell_library_tset = haskell_library_tset,
             allow_cache_upload = ctx.attrs.allow_cache_upload,
+            unit_id = pkgname,
         ),
     ))
 
@@ -1924,6 +1954,8 @@ def _haskell_executable(ctx: AnalysisContext) -> HaskellExecutableOutput:
     sub_targets = {
         "metadata": [DefaultInfo(default_output = md_file)],
     }
+    if output_jsexe:
+        sub_targets["jsexe"] = [DefaultInfo(default_output = output_jsexe)]
     sub_targets.update(_haskell_module_sub_targets(
         compiled = compiled,
         link_style = link_style,

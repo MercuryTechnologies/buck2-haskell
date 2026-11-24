@@ -13,8 +13,9 @@
 #
 # A JavaScript compile has none of the dynamic objects or bytecode: its GHC
 # runs Template Haskell splices in `node`, through its external interpreter.
-# Its objects and interfaces are `js_o` and `js_hi`, so they never pass for
-# native ones. The persistent worker compiles native code only.
+# Its objects are `js_o`, so they never pass for native ones; its interfaces
+# stay `hi`, the only suffix GHC looks for in other packages. The persistent
+# worker compiles native code only.
 
 load("@prelude//linking:link_info.bzl", "LinkStyle")
 load(":toolchain.bzl", "HaskellToolchainInfo")
@@ -56,7 +57,9 @@ def has_bytecode(codegen: str) -> bool:
 # The suffixes of a compile's objects and interfaces.
 def object_extensions(codegen: str, link_style: LinkStyle, profiled: bool) -> (str, str):
     if codegen == "javascript":
-        return ("p_js_o", "p_js_hi") if profiled else ("js_o", "js_hi")
+        # Interfaces keep GHC's own suffixes: for another package's modules,
+        # GHC looks for `hi` (or `p_hi`), whatever `-hisuf` says.
+        return ("p_js_o", "p_hi") if profiled else ("js_o", "hi")
     return output_extensions(link_style, profiled)
 
 # Whether GHC writes a module's C stubs into its `-stubdir`. A JavaScript

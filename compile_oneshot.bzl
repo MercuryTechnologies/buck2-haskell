@@ -315,7 +315,16 @@ def oneshot_package_env_args(
     )
 
     if incremental:
-        packagedb_args = cmd_args(libs.project_as_args("empty_package_db"))
+        if has_bytecode(toolchain_codegen(arg.haskell_toolchain)):
+            packagedb_args = cmd_args(libs.project_as_args("empty_package_db"))
+        else:
+            # Without bytecode, GHC runs a splice by linking the libraries it
+            # uses (in node, for JavaScript), so they are registered with
+            # their libraries, and the libraries are inputs.
+            packagedb_args = cmd_args(
+                libs.project_as_args("package_db"),
+                hidden = libs.project_as_args("libs"),
+            )
     else:
         all_link_group_ids = [l.id for lg in arg.link_group_libs for l in lg.libraries]
         packagedb_args = cmd_args()
