@@ -12,6 +12,7 @@
 load("@prelude//linking:link_info.bzl", "LinkStyle")
 load("@prelude//utils:argfile.bzl", "argfile", "at_argfile")
 load("@prelude//utils:arglike.bzl", "ArgLike")
+load(":codegen.bzl", "has_bytecode", "object_extensions", "toolchain_codegen")
 load(
     ":compile_common.bzl",
     "ArtifactOutputMap",
@@ -37,7 +38,7 @@ load(
     "HaskellToolchainPackageDbTSet",
     "augment_toolchain_package_db",
 )
-load(":util.bzl", "check_is_worker_execute", "output_extensions")
+load(":util.bzl", "check_is_worker_execute")
 
 def make_package_env(
         *,
@@ -56,7 +57,7 @@ def make_package_env(
     package_env_file = actions.declare_output(".".join([
         label.name,
         "package-db",
-        output_extensions(link_style, enable_profiling)[1],
+        object_extensions(toolchain_codegen(haskell_toolchain), link_style, enable_profiling)[1],
         "env",
     ]))
     package_env = cmd_args(delimiter = "\n")
@@ -108,6 +109,7 @@ def categorize_package_deps_oneshot(
 def compile_oneshot_args(
         actions: AnalysisActions,
         common_args: CommonCompileModuleArgs,
+        codegen: str,
         is_worker_execute: bool,
         link_style: LinkStyle,
         link_args: ArgLike,
@@ -137,14 +139,14 @@ def compile_oneshot_args(
     output_dir = cmd_args([cmd_args(md_file, ignore_artifacts = True, parent = 1), module.prefix_dir], delimiter = "/")
     add_output_dirs(args, output_dir)
 
-    if enable_th:
+    if enable_th and has_bytecode(codegen):
         args.add("-fprefer-byte-code")
 
     if module.stub_dir != None:
         stubs = outputs_dict[module.stub_dir]
         args.add("-stubdir", stubs)
 
-    is_dynamic_too_added = add_dynamic_too_if_required(is_worker_execute, link_style, args)
+    is_dynamic_too_added = add_dynamic_too_if_required(codegen, is_worker_execute, link_style, args)
     if is_dynamic_too_added:
         args.add("-dyno", extra_objects[0])
         args.add("-dynohi", extra_his[0])
@@ -168,6 +170,7 @@ def compile_oneshot_args(
 # Arguments for `ghc_wrapper` or the worker when running in oneshot mode.
 def wrapper_oneshot_args(
         actions: AnalysisActions,
+        codegen: str,
         link_style: LinkStyle,
         enable_profiling: bool,
         label: Label,
@@ -182,7 +185,7 @@ def wrapper_oneshot_args(
         label.name,
         module_name or "pkg",
         "package-db",
-        output_extensions(link_style, enable_profiling)[1],
+        object_extensions(codegen, link_style, enable_profiling)[1],
         "dep",
     ])).as_output()
     tagged_dep_file = packagedb_tag.tag_artifacts(dep_file)
@@ -358,6 +361,7 @@ def oneshot_compile_module_args(
         actions: AnalysisActions,
         *,
         common_args: CommonCompileModuleArgs,
+        codegen: str,
         is_worker_execute: bool,
         link_style: LinkStyle,
         link_args: ArgLike,
@@ -380,6 +384,7 @@ def oneshot_compile_module_args(
     compile_args_for_file.add(compile_oneshot_args(
         actions,
         common_args = common_args,
+        codegen = codegen,
         is_worker_execute = is_worker_execute,
         link_style = link_style,
         link_args = link_args,
@@ -394,6 +399,7 @@ def oneshot_compile_module_args(
 
     wrapper_args_for_file.add(wrapper_oneshot_args(
         actions,
+        codegen = codegen,
         link_style = link_style,
         enable_profiling = enable_profiling,
         label = label,

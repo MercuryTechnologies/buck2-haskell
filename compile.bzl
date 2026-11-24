@@ -29,6 +29,14 @@ load("@prelude//utils:graph_utils.bzl", "post_order_traversal")
 load("@prelude//utils:strings.bzl", "strip_prefix")
 load("@prelude//utils:utils.bzl", "dedupe_by_value")
 load(
+    ":codegen.bzl",
+    "has_bytecode",
+    "link_style_flags",
+    "makes_dynamic_objects",
+    "object_extensions",
+    "toolchain_codegen",
+)
+load(
     ":compile_common.bzl",
     "ArtifactOutputMap",
     "CommonCompileModuleArgs",
@@ -154,7 +162,8 @@ def _modules_by_name(
         main_module = None
         main_path = None
 
-    osuf, hisuf = output_extensions(link_style, enable_profiling)
+    codegen = toolchain_codegen(ctx.attrs._haskell_toolchain[HaskellToolchainInfo])
+    osuf, hisuf = object_extensions(codegen, link_style, enable_profiling)
 
     for src in sources:
         bootsuf = ""
@@ -201,7 +210,7 @@ def _modules_by_name(
         else:
             hash = None
 
-        if link_style in [LinkStyle("static"), LinkStyle("static_pic")] and not is_worker_execute:
+        if makes_dynamic_objects(codegen, link_style, is_worker_execute):
             dyn_osuf, dyn_hisuf = output_extensions(LinkStyle("shared"), enable_profiling)
             if module_name == main_module:
                 extra_interface_path = main_path + "." + dyn_hisuf
@@ -268,17 +277,15 @@ def unit_ghc_args(actions: AnalysisActions, arg: UnitParams) -> cmd_args:
     if arg.enable_profiling:
         args.add("-prof")
 
-    if arg.link_style == LinkStyle("shared"):
-        args.add("-dynamic", "-fPIC")
-    elif arg.link_style == LinkStyle("static_pic"):
-        args.add("-fPIC", "-fexternal-dynamic-refs")
+    codegen = toolchain_codegen(arg.haskell_toolchain)
+    args.add(link_style_flags(codegen, arg.link_style))
 
-    add_dynamic_too_if_required(arg.is_worker_execute, arg.link_style, args)
+    add_dynamic_too_if_required(codegen, arg.is_worker_execute, arg.link_style, args)
 
-    if arg.haskell_toolchain.has_interpreter:
+    if arg.haskell_toolchain.has_interpreter and has_bytecode(codegen):
         args.add("-fbyte-code-and-object-code")
 
-    osuf, hisuf = output_extensions(arg.link_style, arg.enable_profiling)
+    osuf, hisuf = object_extensions(codegen, arg.link_style, arg.enable_profiling)
     args.add("-osuf", osuf, "-hisuf", hisuf)
 
     if arg.main != None:
@@ -324,7 +331,8 @@ def metadata_unit_args(
         ghc_args.add(packages_info.exposed_package_args)
 
     ghc_args.add(cmd_args(packages_info.packagedb_args, prepend = "-package-db"))
-    ghc_args.add("-fprefer-byte-code")
+    if has_bytecode(toolchain_codegen(arg.unit.haskell_toolchain)):
+        ghc_args.add("-fprefer-byte-code")
     ghc_args.add(packages_info.extra_libs_args)
 
     buck2_args = unit_buck2_args(actions, arg.unit)
@@ -981,6 +989,7 @@ def _compile_module(
         dep_files = oneshot_compile_module_args(
             actions,
             common_args = common_args,
+            codegen = toolchain_codegen(haskell_toolchain),
             is_worker_execute = is_worker_execute,
             link_style = link_style,
             link_args = link_args,
@@ -1166,7 +1175,8 @@ def compile_args_for_non_incr(
     # `extra-libraries` or other linker flags.
     args.add(link_args)
 
-    if haskell_toolchain.has_interpreter:
+    codegen = toolchain_codegen(haskell_toolchain)
+    if haskell_toolchain.has_interpreter and has_bytecode(codegen):
         args.add("-fbyte-code-and-object-code")
         args.add("-fprefer-byte-code")
 
@@ -1183,14 +1193,11 @@ def compile_args_for_non_incr(
     if enable_profiling:
         args.add("-prof")
 
-    if link_style == LinkStyle("shared"):
-        args.add("-dynamic", "-fPIC")
-    elif link_style == LinkStyle("static_pic"):
-        args.add("-fPIC", "-fexternal-dynamic-refs")
+    args.add(link_style_flags(codegen, link_style))
 
-    add_dynamic_too_if_required(is_worker_execute, link_style, args)
+    add_dynamic_too_if_required(codegen, is_worker_execute, link_style, args)
 
-    osuf, hisuf = output_extensions(link_style, enable_profiling)
+    osuf, hisuf = object_extensions(codegen, link_style, enable_profiling)
     args.add("-osuf", osuf, "-hisuf", hisuf)
 
     if main != None:

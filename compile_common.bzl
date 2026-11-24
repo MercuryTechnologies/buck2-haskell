@@ -11,6 +11,7 @@
 
 load("@prelude//linking:link_info.bzl", "LinkStyle")
 load("@prelude//utils:arglike.bzl", "ArgLike")
+load(":codegen.bzl", "makes_dynamic_objects")
 load(":ghc_plugin.bzl", "PluginParams")
 load(":library_info.bzl", "HaskellLibraryInfo", "HaskellLibraryInfoTSet")
 load(":link_info.bzl", "HaskellLinkGroupInfo", "HaskellLinkInfo")
@@ -124,8 +125,8 @@ def add_output_dirs(args: cmd_args, output_dir: cmd_args):
     for dir in ["o", "hi", "hie", "dump"]:
         args.add("-{}dir".format(dir), output_dir)
 
-def add_dynamic_too_if_required(is_worker_execute: bool, link_style: LinkStyle, args: cmd_args) -> bool:
-    if link_style in [LinkStyle("static_pic"), LinkStyle("static")] and not is_worker_execute:
+def add_dynamic_too_if_required(codegen: str, is_worker_execute: bool, link_style: LinkStyle, args: cmd_args) -> bool:
+    if makes_dynamic_objects(codegen, link_style, is_worker_execute):
         args.add("-dynamic-too")
         return True
     else:

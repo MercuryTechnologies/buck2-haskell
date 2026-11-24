@@ -54,6 +54,8 @@ HaskellToolchainInfo = provider(
         "packages": provider_field(HaskellToolchainPackagesInfo | None, default = None),
         "use_persistent_workers": provider_field(bool, default = False),
         "use_worker": provider_field(bool, default = False),
+        # The code the compiler generates; see codegen.bzl.
+        "codegen": provider_field(str, default = "native"),
         "use_remote_dep_file_cache": provider_field(bool, default = False),
         "worker": provider_field(Dependency | None, default = None),
         "ghc_dir": provider_field(Artifact | None, default = None),
