@@ -20,6 +20,7 @@ load(":haskell_ghci.bzl", "haskell_ghci_global_impl", "haskell_ghci_impl")
 load(":haskell_haddock.bzl", "haskell_haddock_impl")
 load(":haskell_ide.bzl", "haskell_ide_impl")
 load(":js_bundle.bzl", "haskell_js_bundle_impl")
+load(":wasm_bundle.bzl", "haskell_wasm_bundle_impl")
 load(":library_info.bzl", "HaskellLibraryProvider", "HaskellSourceInfo")
 load(":link_info.bzl", "GhcLinkableInfo", "HaskellLinkInfo")
 load(":toolchain.bzl", "haskell_toolchain")
@@ -310,6 +311,47 @@ haskell_js_bundle = rule(
         "srcs": attrs.list(attrs.source(), default = [], doc = """
             Static files, such as stylesheets and images, copied beside it.
         """),
+    },
+)
+
+haskell_wasm_bundle = rule(
+    impl = haskell_wasm_bundle_impl,
+    doc = """
+        A `haskell_wasm_bundle()` rule makes a web page of a Haskell program
+        built with GHC's wasm backend as a reactor: the module, the
+        JavaScript half of its FFI from GHC's post-linker, a loader that
+        starts it, a WASI shim, an `index.html` that loads `index.js`, and
+        static files, in one directory. Serve it over HTTP: browsers do not
+        load modules or fetch the `.wasm` from `file://`.
+
+        ```
+        haskell_wasm_bundle(
+            name = "page",
+            binary = ":bounce",
+            index_html = "index.html",
+            srcs = ["style.css"],
+        )
+        ```
+    """,
+    attrs = {
+        "binary": attrs.dep(doc = """
+            A `haskell_binary` built by a toolchain with the `wasm` codegen,
+            linked as a reactor: `-no-hs-main`, `-optl-mexec-model=reactor`
+            and `-optl-Wl,--export=START` in its linker_flags.
+        """),
+        "start": attrs.string(default = "hs_start", doc = """
+            The module's start export, a `foreign export javascript` of the
+            program's `main`.
+        """),
+        "index_html": attrs.source(doc = """
+            The page, which loads `index.js` as a module.
+        """),
+        "srcs": attrs.list(attrs.source(), default = [], doc = """
+            Static files, such as stylesheets, put beside `index.html`.
+        """),
+        "_haskell_toolchain": haskell_toolchain(),
+        "_node": attrs.exec_dep(default = "toolchains//:wasm_node", providers = [RunInfo]),
+        "_wasi_shim": attrs.dep(default = "toolchains//:browser_wasi_shim"),
     },
 )
 

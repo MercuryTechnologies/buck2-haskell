@@ -17,3 +17,16 @@ wasm_binary(
     out = "puhoy.wasm",
     binary = ":puhoy",
 )
+
+# The same program built with `-m wasm`, a WASI command, run in Node.js.
+sh_test(
+    name = "node_test",
+    test = "node_test.sh",
+    args = [
+        "$(exe toolchains//:wasm_node)",
+        "$(location :run_wasi.mjs)",
+        "$(location :puhoy)",
+    ],
+)
+
+export_file(name = "run_wasi.mjs")

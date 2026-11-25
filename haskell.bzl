@@ -1780,7 +1780,16 @@ def _haskell_executable(ctx: AnalysisContext) -> HaskellExecutableOutput:
 
     toolchain_libs = [dep[HaskellToolchainLibrary].name for dep in attr_deps(ctx) if HaskellToolchainLibrary in dep]
 
-    output = ctx.actions.declare_output(ctx.label.name)
+    # A wasm program is one module, NAME.wasm: GHC's wasm linker adds the
+    # extension when `-o` lacks it, so the output is declared with it. A
+    # reactor, for a page, is linked with `-no-hs-main` and its start export
+    # in the binary's linker_flags; see haskell_wasm_bundle.
+    if toolchain_codegen(haskell_toolchain) == "wasm":
+        if link_style == LinkStyle("shared"):
+            fail("{}: a wasm program links statically; set `link_style = \"static\"`".format(ctx.label))
+        output = ctx.actions.declare_output(ctx.label.name + ".wasm")
+    else:
+        output = ctx.actions.declare_output(ctx.label.name)
 
     # A JavaScript program is a launcher, a Node.js script, and the
     # directory of the page that runs it, NAME.jsexe/ (all.js, index.html,
