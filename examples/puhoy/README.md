@@ -1,20 +1,14 @@
 # Puhoy
 
-A boot-package-only Haskell executable built for native hosts or `wasm32-wasi`
-with the same `haskell_binary` target.
+A Haskell program that prints a line, with boot packages only. Built
+natively, it is an ordinary executable; built with `-m wasm`, GHC's wasm
+backend makes it a WASI command, `puhoy.wasm`, which Node.js runs.
 
 ```sh
-# Build the real Haskell target under the wasm transition and export puhoy.wasm.
-buck2 build buck2-haskell//examples/puhoy:wasm --show-output
-file "$(buck2 build buck2-haskell//examples/puhoy:wasm --show-full-simple-output)"
-
-# Run using ghc-wasm-meta's Wasmtime; stdout is Puhoy there!
-buck2 run buck2-haskell//examples/puhoy:wasm
-
-# Native control: no wasm configuration is applied.
+# Native
 buck2 run buck2-haskell//examples/puhoy:puhoy
-```
 
-The `:wasm` rule transitions `:puhoy` to wasm32, exports the linked binary as
-`puhoy.wasm`, and supplies Wasmtime as its runner. It does not compile Haskell
-itself. See [the compatibility shim](../../haskell_wasm/README.md).
+# wasm: build the module, and run it in Node.js
+buck2 build -m wasm buck2-haskell//examples/puhoy:puhoy --show-output
+buck2 test -m wasm buck2-haskell//examples/puhoy:node_test
+```

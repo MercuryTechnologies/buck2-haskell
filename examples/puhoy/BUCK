@@ -1,24 +1,19 @@
-"""The same Haskell binary built natively or under a wasm32 transition."""
+"""A Haskell program that prints a line, built natively or for wasm."""
 
 load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_toolchain_library")
-load("@buck2-haskell//haskell_wasm:defs.bzl", "wasm_binary", "wasm_binary_attrs")
 
 haskell_toolchain_library(name = "base")
 
 haskell_binary(
     name = "puhoy",
     srcs = ["app/Main.hs"],
+    # one-shot natively as well as on wasm, where there is no worker
+    allow_worker = False,
+    link_style = "static",
     deps = [":base"],
-    **wasm_binary_attrs({})
 )
 
-wasm_binary(
-    name = "wasm",
-    out = "puhoy.wasm",
-    binary = ":puhoy",
-)
-
-# The same program built with `-m wasm`, a WASI command, run in Node.js.
+# The program built with `-m wasm`, a WASI command, run in Node.js.
 sh_test(
     name = "node_test",
     test = "node_test.sh",
@@ -27,6 +22,7 @@ sh_test(
         "$(location :run_wasi.mjs)",
         "$(location :puhoy)",
     ],
+    compatible_with = ["prelude//cpu:wasm32"],
 )
 
 export_file(name = "run_wasi.mjs")

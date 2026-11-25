@@ -1,8 +1,0 @@
-"""GHC's wasm backend: the toolchain rule's helpers and a wasm32 transition."""
-
-load(":defs.bzl", "transition_to_wasm32")
-
-transition_to_wasm32(
-    name = "transition_to_wasm32",
-    visibility = ["PUBLIC"],
-)
