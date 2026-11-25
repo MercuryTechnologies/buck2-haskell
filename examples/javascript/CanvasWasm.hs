@@ -17,6 +17,8 @@ module CanvasWasm
     setTextById,
     queryHas,
     setTitle,
+    now,
+    queryInt,
   )
 where
 
@@ -70,6 +72,12 @@ foreign import javascript unsafe "document.getElementById($1).textContent = $2;"
 foreign import javascript unsafe "new URLSearchParams(window.location.search).has($1) ? 1 : 0"
   js_queryHas :: JSVal -> IO Int
 
+foreign import javascript unsafe "performance.now()"
+  js_now :: IO Double
+
+foreign import javascript unsafe "Number(new URLSearchParams(location.search).get($1)) || 0"
+  js_queryInt :: JSVal -> IO Int
+
 foreign import javascript unsafe "document.title = $1;"
   js_setTitle :: JSVal -> IO ()
 
@@ -107,6 +115,14 @@ setTextById i s = js_setTextById (jsStr i) (jsStr s)
 
 queryHas :: String -> IO Bool
 queryHas k = (/= 0) <$> js_queryHas (jsStr k)
+
+-- | The page's clock: milliseconds since navigation started.
+now :: IO Double
+now = js_now
+
+-- | A number in the page's address, such as @?bench=200@, or 0.
+queryInt :: String -> IO Int
+queryInt k = js_queryInt (jsStr k)
 
 setTitle :: String -> IO ()
 setTitle = js_setTitle . jsStr

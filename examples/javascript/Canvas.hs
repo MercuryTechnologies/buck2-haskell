@@ -16,6 +16,8 @@ module Canvas
     setTextById,
     queryHas,
     setTitle,
+    now,
+    queryInt,
   )
 where
 
@@ -58,6 +60,14 @@ foreign import javascript unsafe "((cb) => { const loop = (t) => { cb(t); window
 foreign import javascript unsafe "((ms, cb) => { const loop = () => { cb(performance.now()); setTimeout(loop, ms); }; setTimeout(loop, ms); })"
   js_everyTick :: Double -> Callback (JSVal -> IO ()) -> IO ()
 
+-- The page's clock, in milliseconds since navigation started.
+foreign import javascript unsafe "(() => performance.now())"
+  js_now :: IO Double
+
+-- A number from the page's address, or 0.
+foreign import javascript unsafe "(k => Number(new URLSearchParams(location.search).get(k)) || 0)"
+  js_queryInt :: JSVal -> IO Int
+
 foreign import javascript unsafe "((x) => x)"
   js_toDouble :: JSVal -> Double
 
@@ -97,6 +107,14 @@ everyFrame act = asyncCallback1 (act . js_toDouble) >>= js_everyFrame
 -- 'everyFrame' for a browser that does not draw, such as a headless test.
 everyTick :: Double -> (Double -> IO ()) -> IO ()
 everyTick ms act = asyncCallback1 (act . js_toDouble) >>= js_everyTick ms
+
+-- | The page's clock: milliseconds since navigation started.
+now :: IO Double
+now = js_now
+
+-- | A number in the page's address, such as @?bench=200@, or 0.
+queryInt :: String -> IO Int
+queryInt k = js_queryInt (toJSString k)
 
 paintedPixels :: Canvas -> Context -> IO Int
 paintedPixels canvas (Context g) = do
