@@ -1,4 +1,4 @@
-load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_js_bundle", "haskell_library", "haskell_toolchain_library")
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_js_bundle", "haskell_library", "haskell_toolchain_library", "haskell_wasm_bundle")
 load("@toolchains//nix:nix_build.bzl", "nix_build")
 
 # Build with GHC's JavaScript backend:
@@ -9,6 +9,7 @@ load("@toolchains//nix:nix_build.bzl", "nix_build")
 ) for lib in [
     "base",
     "containers",
+    "ghc-experimental",
     "template-haskell",
 ]]
 
@@ -117,4 +118,53 @@ sh_test(
         "$(exe :chromium)",
     ],
     compatible_with = ["root//constraints/codegen:codegen[javascript]"],
+)
+
+# The same page built with GHC's wasm backend (`-m wasm`): the physics and the
+# program shared, the canvas through the wasm backend's FFI, CanvasWasm.hs,
+# which Bounce.hs imports under wasm32_HOST_ARCH. The module is a reactor, its
+# start export Bounce.hs's `main`.
+haskell_binary(
+    name = "bounce_wasm",
+    src_main = "Bounce.hs",
+    srcs = [
+        "Balls.hs",
+        "Bounce.hs",
+        "CanvasWasm.hs",
+    ],
+    link_style = "static",
+    linker_flags = [
+        "-no-hs-main",
+        "-optl-mexec-model=reactor",
+        "-optl-Wl,--export=hs_start",
+    ],
+    deps = [
+        ":base",
+        ":ghc-experimental",
+    ],
+    compatible_with = ["prelude//cpu:wasm32"],
+)
+
+haskell_wasm_bundle(
+    name = "bounce_wasm_page",
+    binary = ":bounce_wasm",
+    index_html = "bounce_wasm.html",
+    srcs = ["style.css"],
+    compatible_with = ["prelude//cpu:wasm32"],
+)
+
+export_file(name = "serve.mjs")
+
+# Loads the wasm page in headless Chromium, served over HTTP, as bounce_test
+# does the JavaScript one.
+sh_test(
+    name = "bounce_wasm_test",
+    test = "bounce_wasm_test.sh",
+    args = [
+        "$(location :bounce_wasm_page)",
+        "$(exe :chromium)",
+        "$(exe toolchains//:wasm_node)",
+        "$(location :serve.mjs)",
+    ],
+    compatible_with = ["prelude//cpu:wasm32"],
 )

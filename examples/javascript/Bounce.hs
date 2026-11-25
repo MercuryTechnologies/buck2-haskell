@@ -1,3 +1,5 @@
+{-# LANGUAGE CPP #-}
+
 -- Bouncing balls on a canvas: click to add one. Each frame steps the
 -- physics in "Balls" and draws the balls over a fading background, which
 -- leaves short trails. With `?selftest` in its address, the page adds five
@@ -6,10 +8,13 @@
 module Main (main) where
 
 import Balls
+#if defined(wasm32_HOST_ARCH)
+import CanvasWasm
+#else
 import Canvas
+#endif
 import Control.Monad (forM_, when)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Dom (queryHas, setTitle)
 
 main :: IO ()
 main = do
@@ -44,3 +49,9 @@ main = do
       painted <- paintedPixels canvas g
       setTextById "painted" (show painted)
       setTitle "selftest done"
+
+#if defined(wasm32_HOST_ARCH)
+-- A wasm page's module is a reactor: its loader calls this export once the
+-- module is instantiated.
+foreign export javascript "hs_start" main :: IO ()
+#endif

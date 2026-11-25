@@ -14,11 +14,14 @@ module Canvas
     everyTick,
     paintedPixels,
     setTextById,
+    queryHas,
+    setTitle,
   )
 where
 
 import GHC.JS.Foreign.Callback (Callback, asyncCallback1, asyncCallback2)
 import GHC.JS.Prim (JSVal, toJSString)
+import Dom (queryHas, setTitle)
 
 newtype Canvas = Canvas JSVal
 
