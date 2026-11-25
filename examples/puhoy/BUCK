@@ -1,0 +1,19 @@
+"""The same Haskell binary built natively or under a wasm32 transition."""
+
+load("@buck2-haskell//:defs.bzl", "haskell_binary", "haskell_toolchain_library")
+load("@buck2-haskell//haskell_wasm:defs.bzl", "wasm_binary", "wasm_binary_attrs")
+
+haskell_toolchain_library(name = "base")
+
+haskell_binary(
+    name = "puhoy",
+    srcs = ["app/Main.hs"],
+    deps = [":base"],
+    **wasm_binary_attrs({})
+)
+
+wasm_binary(
+    name = "wasm",
+    out = "puhoy.wasm",
+    binary = ":puhoy",
+)

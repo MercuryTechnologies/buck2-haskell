@@ -1,0 +1,62 @@
+"""Stock-GHC/wasm adapters and their regression tests."""
+
+load(":defs.bzl", "transition_to_wasm32")
+
+transition_to_wasm32(
+    name = "transition_to_wasm32",
+    visibility = ["PUBLIC"],
+)
+
+python_bootstrap_binary(
+    name = "compiler_impl",
+    main = "compiler.py",
+)
+
+command_alias(
+    name = "compiler",
+    exe = ":compiler_impl",
+    args = ["--ghc", "$(exe toolchains//:ghc_wasm)"],
+    visibility = ["PUBLIC"],
+)
+
+python_bootstrap_binary(
+    name = "metadata_impl",
+    main = "metadata.py",
+)
+
+command_alias(
+    name = "metadata",
+    exe = ":metadata_impl",
+    args = ["--ghc-pkg", "$(exe toolchains//:ghc_wasm[wasm32-wasi-ghc-pkg])"],
+    visibility = ["PUBLIC"],
+)
+
+python_library(
+    name = "compiler_lib",
+    srcs = ["compiler.py"],
+)
+
+python_test(
+    name = "compiler_test",
+    srcs = ["test_compiler.py"],
+    env = {
+        "NATIVE_GHC": "$(exe toolchains//:ghc)",
+        "WASM_GHC": "$(exe toolchains//:ghc_wasm)",
+    },
+    deps = [":compiler_lib"],
+)
+
+python_library(
+    name = "metadata_lib",
+    srcs = ["metadata.py"],
+)
+
+python_test(
+    name = "metadata_test",
+    srcs = ["test_metadata.py"],
+    env = {
+        "WASM_GHC": "$(exe toolchains//:ghc_wasm)",
+        "WASM_GHC_PKG": "$(exe toolchains//:ghc_wasm[wasm32-wasi-ghc-pkg])",
+    },
+    deps = [":metadata_lib"],
+)
