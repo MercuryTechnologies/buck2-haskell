@@ -77,6 +77,7 @@ load(
     "is_haskell_boot",
     "is_haskell_src",
     "make_haskell_names_from_label",
+    "md_dependencies",
     "md_module_mapping",
     "output_extensions",
     "src_to_module_name",
@@ -580,7 +581,7 @@ def _dynamic_target_metadata_impl(
 
         # Specifying this activates the new build plan logic
         md_args.add("--build-plan", cmd_args(output, ignore_artifacts = True))
-        md_args.add("--fields", "exposed_modules,module_graph,package_deps,th_modules,cache")
+        md_args.add("--fields", "exposed_modules,imports,units,th_modules,cache")
         md_args.add(direct_metadata_static(actions, unit.name, arg.haskell_direct_deps_lib_infos))
         md_args.add("--unit", unit.name)
         if munit.is_binary:
@@ -2000,8 +2001,7 @@ def _dynamic_do_compile_impl(
     md = md_file.read_json()
     th_modules = md["th_modules"]
     module_map = md_module_mapping(md)
-    module_graph = md["module_graph"]
-    package_deps = md["package_deps"]
+    module_graph, package_deps = md_dependencies(md, arg.pkgname)
 
     mapped_modules = {module_map.get(k, k): v for k, v in arg.modules.items()}
 

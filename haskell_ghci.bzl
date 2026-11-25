@@ -99,6 +99,7 @@ load(
     "attr_deps_haskell_link_infos",
     "get_artifact_suffix",
     "make_haskell_names_from_label",
+    "md_modules",
 )
 
 GHCiPreloadDepsInfo = record(
@@ -751,7 +752,7 @@ def _write_ghci_src_package_conf_impl(
         db: OutputArtifact,
         arg) -> list[Provider]:
     md = md_file.read_json()
-    modules = [m for m in md["module_graph"].keys() if not m.endswith("-boot")]
+    modules = [m for m in md_modules(md) if not m.endswith("-boot")]
 
     # ${pkgroot} expands to the parent of the .conf.d db dir. In the symlink
     # tree under name.packages/<pkgname>/, mod-<suffix>/ and lib-<suffix>/ are

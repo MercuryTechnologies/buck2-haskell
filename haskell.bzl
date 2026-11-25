@@ -126,6 +126,7 @@ load(
     "get_source_prefixes",
     "make_haskell_names_from_label",
     "md_module_mapping",
+    "md_modules",
     "output_extensions",
     "src_to_module_name",
 )
@@ -471,7 +472,7 @@ def _write_package_conf_impl(
 
     modules = [
         module
-        for module in md["module_graph"].keys()
+        for module in md_modules(md)
         if not module.endswith("-boot")
     ]
 

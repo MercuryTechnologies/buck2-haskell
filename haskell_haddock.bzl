@@ -25,6 +25,7 @@ load(
     "attr_deps_haskell_link_infos",
     "get_artifact_suffix",
     "make_haskell_names_from_label",
+    "md_dependencies",
     "md_module_mapping",
     "output_extensions",
     "src_to_module_name",
@@ -168,8 +169,7 @@ def _dynamic_haddock_dump_interfaces_impl(
 
     md = md_file.read_json()
     module_map = md_module_mapping(md)
-    graph = md["module_graph"]
-    package_deps = md["package_deps"]
+    graph, package_deps = md_dependencies(md, unit_name)
     if toolchain_pkg_deps:
         toolchain_package_db = toolchain_pkg_deps.providers[DynamicHaskellToolchainPackageDbInfo].toolchain_packages
     else:

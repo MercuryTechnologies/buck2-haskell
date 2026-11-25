@@ -309,6 +309,74 @@ def md_module_mapping(md) -> dict[str, str]:
             mapping[apparent] = modname
     return mapping
 
+def md_modules(md) -> list[str]:
+    """The unit's modules in its metadata, boot modules with the suffix `-boot`."""
+    imports = md.get("imports")
+    if imports != None:
+        return list(imports.keys())
+    else:
+        return list(md["module_graph"].keys())
+
+def md_dependencies(md, unit_name: str) -> (dict[str, list[str]], dict[str, dict[str, list[str]]]):
+    """Give a module's dependencies as the two maps the rules read.
+
+    Produces a pair `(module_graph, package_deps)`.
+
+    * `module_graph` maps a module to the modules it imports from its own unit. A
+       boot import has the suffix `-boot`.
+    * `package_deps` maps a module M and a package name to the modules that M
+       imports from the package.
+
+    Metadata from the persistent worker has no such maps. It has `imports`
+    instead, in the shape of GHC's `-dep-json`. `imports` maps a module to
+    the units it imports from. Each unit maps to a list of entries. An entry
+    is a module name for a normal import. It is an object with `module`,
+    `level` and `boot` for an import at another level or of a boot file.
+    `units` gives the package name of each unit id. This function keeps
+    every import, whatever its level, because Buck orders the compiles by
+    all of them.
+
+    Other metadata has the two maps already, and this function returns them
+    unchanged.
+    """
+    imports = md.get("imports")
+    if imports == None:
+        return (md["module_graph"], md["package_deps"])
+
+    package_names = {unit["unit-id"]: unit["package-name"] for unit in (md.get("units") or [])}
+    module_graph = {}
+    package_deps = {}
+    for module, by_unit in imports.items():
+        # The imports from the module's own unit, the normal ones first and
+        # the boot ones after them, and the imports from other packages.
+        home = []
+        home_boot = []
+        packages = {}
+        for unit, entries in by_unit.items():
+            for entry in entries:
+                if type(entry) == "string":
+                    name = entry
+                    boot = False
+                else:
+                    name = entry["module"]
+                    boot = entry.get("boot", False)
+
+                if unit != unit_name:
+                    package = package_names.get(unit, unit)
+                    if package not in packages:
+                        packages[package] = []
+                    if name not in packages[package]:
+                        packages[package].append(name)
+                elif boot:
+                    if name not in home_boot:
+                        home_boot.append(name)
+                elif name not in home:
+                    home.append(name)
+
+        module_graph[module] = home + [name + "-boot" for name in home_boot]
+        package_deps[module] = packages
+    return (module_graph, package_deps)
+
 def get_source_prefixes(srcs: list[Artifact], module_map: dict[str, str]) -> list[str]:
     """Determine source prefixes for the given haskell files and a mapping from source file module name to module name."""
     source_prefixes = {}
