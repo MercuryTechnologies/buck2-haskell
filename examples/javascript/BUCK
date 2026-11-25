@@ -168,3 +168,52 @@ sh_test(
     ],
     compatible_with = ["prelude//cpu:wasm32"],
 )
+
+# The same balls drawn with WebGL 2 from the wasm module: the physics of
+# Balls.hs, every ball packed into a buffer WebGL reads in place, and one
+# instanced draw a frame.
+haskell_binary(
+    name = "bounce_gl",
+    src_main = "BounceGL.hs",
+    srcs = [
+        "Balls3D.hs",
+        "BounceGL.hs",
+        "CanvasWasm.hs",
+        "WebGL.hs",
+    ],
+    compiler_flags = ["-O2"],
+    link_style = "static",
+    linker_flags = [
+        "-no-hs-main",
+        "-optl-mexec-model=reactor",
+        "-optl-Wl,--export=hs_start",
+    ],
+    deps = [
+        ":base",
+        ":ghc-experimental",
+    ],
+    compatible_with = ["prelude//cpu:wasm32"],
+)
+
+haskell_wasm_bundle(
+    name = "bounce_gl_page",
+    binary = ":bounce_gl",
+    index_html = "bounce_gl.html",
+    srcs = ["style.css"],
+    compatible_with = ["prelude//cpu:wasm32"],
+)
+
+# Loads the WebGL page in headless Chromium, as bounce_wasm_test does the
+# canvas one: five balls, 60 frames, the canvas painted (read back with
+# readPixels).
+sh_test(
+    name = "bounce_gl_test",
+    test = "bounce_wasm_test.sh",
+    args = [
+        "$(location :bounce_gl_page)",
+        "$(exe :chromium)",
+        "$(exe toolchains//:wasm_node)",
+        "$(location :serve.mjs)",
+    ],
+    compatible_with = ["prelude//cpu:wasm32"],
+)

@@ -3,7 +3,7 @@
 -- backend's JavaScript FFI, where a snippet names its arguments $1, $2, ...
 -- and a Haskell callback is made with a "wrapper" import.
 module CanvasWasm
-  ( Canvas,
+  ( Canvas (..),
     Context,
     canvasById,
     context2d,

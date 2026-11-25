@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Bouncing balls in 3D</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <h1>Bouncing balls in 3D</h1>
+    <p>Drag to turn the camera, scroll to zoom, click to throw in a ball. Balls: <span id="count">0</span></p>
+    <canvas id="scene" width="800" height="500"></canvas>
+    <p class="hidden">Painted pixels: <span id="painted">0</span></p>
+    <p class="hidden">Benchmark: first frame at <span id="bench-first">0</span> ms, <span id="bench-step">0</span> ms stepping and <span id="bench-draw">0</span> ms drawing a frame</p>
+    <script type="module" src="index.js"></script>
+  </body>
+</html>
