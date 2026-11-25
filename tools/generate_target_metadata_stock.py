@@ -69,7 +69,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--use-ghc-args-file-at", required=True)
     parser.add_argument("--bin-exe", type=Path, action="append", default=[])
     parser.add_argument("--bin-path", type=Path, action="append", default=[])
-    return parser.parse_args(argv)
+    parser.add_argument("--per-module-flags")
+    args = parser.parse_args(argv)
+    if args.per_module_flags:
+        parser.error("per-module plugin flags need a compiler with -dep-json")
+    return args
 
 
 def obtain_target_metadata(args: argparse.Namespace) -> dict:
@@ -242,6 +246,20 @@ def translate_dependencies(
                 package_deps.setdefault(modname, {}).setdefault(pkg, set()).add(
                     exposed_name
                 )
+
+    # GHC 9.10's `-M` writes no rule for a boot file itself (GHC 9.14 does):
+    # a boot source it did not report is the `-boot` twin of the module built
+    # from the same path without `-boot`, which depends on it, as GHC 9.14
+    # says. The boot file's own imports go unreported with it, so it gets
+    # none.
+    for source in sources:
+        if is_haskell_boot(source) and source not in module_sources.values():
+            twin = source[: -len("-boot")]
+            for modname, mod_source in list(module_sources.items()):
+                if normalize(mod_source) == normalize(twin):
+                    module_sources[modname + "-boot"] = source
+                    module_graph.setdefault(modname + "-boot", set())
+                    module_graph[modname].add(modname + "-boot")
 
     for modname, home_deps in module_graph.items():
         if modname not in module_sources:

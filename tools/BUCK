@@ -41,3 +41,37 @@ prelude.python_bootstrap_binary(
     main = "compute_exposed_packages.py",
     visibility = ["PUBLIC"],
 )
+
+# generate_target_metadata for a stock GHC, which has no `-dep-json`: the
+# module graph from `ghc -M` and the packages from `ghc-pkg dump`.
+prelude.python_bootstrap_binary(
+    name = "generate_target_metadata_stock",
+    main = "generate_target_metadata_stock.py",
+    visibility = ["PUBLIC"],
+)
+
+prelude.python_library(
+    name = "generate_target_metadata_stock_lib",
+    srcs = ["generate_target_metadata_stock.py"],
+)
+
+prelude.python_test(
+    name = "generate_target_metadata_stock_test",
+    srcs = ["test_generate_target_metadata_stock.py"],
+    env = {
+        "WASM_GHC": "$(exe toolchains//:ghc_wasm)",
+        "WASM_GHC_PKG": "$(exe toolchains//:ghc_wasm[wasm32-wasi-ghc-pkg])",
+    },
+    deps = [":generate_target_metadata_stock_lib"],
+)
+
+prelude.python_library(
+    name = "ghc_wrapper_lib",
+    srcs = ["ghc_wrapper.py"],
+)
+
+prelude.python_test(
+    name = "ghc_wrapper_test",
+    srcs = ["test_ghc_wrapper.py"],
+    deps = [":ghc_wrapper_lib"],
+)

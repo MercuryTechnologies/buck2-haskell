@@ -56,6 +56,14 @@ HaskellToolchainInfo = provider(
         "use_worker": provider_field(bool, default = False),
         # The code the compiler generates; see codegen.bzl.
         "codegen": provider_field(str, default = "native"),
+        # What the compiler can do beyond a stock GHC, as Mercury's GHC can: write
+        # the module graph as JSON (`ghc -M -dep-json`), print an interface's
+        # ABI hash (`--show-iface-abi-hash`), and load packages' bytecode
+        # (`-fpackage-db-byte-code`). Without them, the rules use a stock GHC's
+        # way: `ghc -M` and `ghc-pkg dump`, and the hash from `--show-iface`.
+        "dep_json": provider_field(bool, default = True),
+        "show_iface_abi_hash": provider_field(bool, default = True),
+        "package_db_byte_code": provider_field(bool, default = True),
         "use_remote_dep_file_cache": provider_field(bool, default = False),
         "worker": provider_field(Dependency | None, default = None),
         "ghc_dir": provider_field(Artifact | None, default = None),

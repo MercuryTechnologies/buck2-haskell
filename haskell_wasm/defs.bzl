@@ -14,7 +14,6 @@ def wasm_binary_attrs(kwargs):
     overrides = {
         "incremental": (True, True),
         "link_style": ("static", None),
-        "_generate_target_metadata": ("@buck2-haskell//haskell_wasm:metadata", "@buck2-haskell//tools:generate_target_metadata"),
         "_worker": (None, "toolchains//:persistent_worker"),
     }
     for key, (wasm, default) in overrides.items():
@@ -57,13 +56,18 @@ def _wasm_haskell_toolchain_impl(ctx):
             linker_flags = [],
             packages = HaskellToolchainPackagesInfo(dynamic = ctx.actions.dynamic_output_new(_boot_packages())),
             use_worker = False,
+            codegen = "wasm",
+            # A stock GHC: see the capabilities in toolchain.bzl.
+            dep_json = False,
+            show_iface_abi_hash = False,
+            package_db_byte_code = False,
         ),
     ]
 
 wasm_haskell_toolchain = rule(
     impl = _wasm_haskell_toolchain_impl,
     attrs = {
-        "compiler": attrs.exec_dep(default = "@buck2-haskell//haskell_wasm:compiler"),
+        "compiler": attrs.exec_dep(default = "toolchains//:ghc_wasm"),
         # The bindist's `--numeric-version`, which the rules put in library names.
         "compiler_major_version": attrs.string(),
         "packager": attrs.exec_dep(default = "toolchains//:ghc_wasm[wasm32-wasi-ghc-pkg]"),
@@ -107,7 +111,7 @@ transition_to_wasm32 = rule(
     impl = _transition_to_wasm32_impl,
     attrs = {
         "cpu_wasm32": attrs.default_only(attrs.dep(default = "prelude//cpu/constraints:wasm32")),
-        "os_none": attrs.default_only(attrs.dep(default = "prelude//os/constraints:os[none]")),
+        "os_none": attrs.default_only(attrs.dep(default = "prelude//os/constraints:none")),
     },
     is_configuration_rule = True,
 )

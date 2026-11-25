@@ -233,6 +233,8 @@ def oneshot_run_metadata(
     md_args = cmd_args()
 
     md_args.add("--ghc", haskell_toolchain.compiler)
+    if not haskell_toolchain.dep_json:
+        md_args.add("--ghc-pkg", haskell_toolchain.packager)
 
     md_args.add(cmd_args(ghc_args, format = "--ghc-arg={}"))
 

@@ -95,6 +95,11 @@ def _scripts_arg():
             providers = [RunInfo],
             default = "@buck2-haskell//tools:generate_target_metadata",
         ),
+        # For a compiler without `-dep-json`; see the toolchain's `dep_json`.
+        "_generate_target_metadata_stock": attrs.dep(
+            providers = [RunInfo],
+            default = "@buck2-haskell//tools:generate_target_metadata_stock",
+        ),
         "_ghc_wrapper": attrs.dep(
             providers = [RunInfo],
             default = "@buck2-haskell//tools:ghc_wrapper",

@@ -13,8 +13,8 @@ import tempfile
 import textwrap
 import unittest
 
-from haskell_wasm import metadata
-from haskell_wasm.metadata import MetadataError
+from tools import generate_target_metadata_stock as metadata
+from tools.generate_target_metadata_stock import MetadataError
 
 DUMP = """\
 name: ghc-internal

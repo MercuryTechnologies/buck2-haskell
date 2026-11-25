@@ -16,12 +16,16 @@
 # Its objects are `js_o`, so they never pass for native ones; its interfaces
 # stay `hi`, the only suffix GHC looks for in other packages. The persistent
 # worker compiles native code only.
+#
+# A wasm compile, from a GHC built for wasm32-wasi, is static like a
+# JavaScript one, with `wasm_o` objects and `hi` interfaces, but has C stubs:
+# the JavaScript FFI of the wasm backend goes through C.
 
 load("@prelude//linking:link_info.bzl", "LinkStyle")
 load(":toolchain.bzl", "HaskellToolchainInfo")
 load(":util.bzl", "output_extensions")
 
-_codegens = ["native", "javascript"]
+_codegens = ["native", "javascript", "wasm"]
 
 def toolchain_codegen(toolchain: HaskellToolchainInfo) -> str:
     codegen = toolchain.codegen
@@ -34,7 +38,7 @@ def toolchain_codegen(toolchain: HaskellToolchainInfo) -> str:
 
 # The flags a link style adds to a compile.
 def link_style_flags(codegen: str, link_style: LinkStyle) -> list[str]:
-    if codegen == "javascript":
+    if codegen in ["javascript", "wasm"]:
         return []
     if link_style == LinkStyle("shared"):
         return ["-dynamic", "-fPIC"]
@@ -45,7 +49,7 @@ def link_style_flags(codegen: str, link_style: LinkStyle) -> list[str]:
 # Whether a static compile also makes dynamic objects and interfaces
 # (`-dynamic-too`), which one-shot mode needs for Template Haskell to load.
 def makes_dynamic_objects(codegen: str, link_style: LinkStyle, is_worker_execute: bool) -> bool:
-    if codegen == "javascript":
+    if codegen in ["javascript", "wasm"]:
         return False
     return link_style in [LinkStyle("static_pic"), LinkStyle("static")] and not is_worker_execute
 
@@ -60,12 +64,14 @@ def object_extensions(codegen: str, link_style: LinkStyle, profiled: bool) -> (s
         # Interfaces keep GHC's own suffixes: for another package's modules,
         # GHC looks for `hi` (or `p_hi`), whatever `-hisuf` says.
         return ("p_js_o", "p_hi") if profiled else ("js_o", "hi")
+    if codegen == "wasm":
+        return ("p_wasm_o", "p_hi") if profiled else ("wasm_o", "hi")
     return output_extensions(link_style, profiled)
 
 # Whether GHC writes a module's C stubs into its `-stubdir`. A JavaScript
 # compile has no C stubs and never creates the directory.
 def writes_stub_dirs(codegen: str) -> bool:
-    return codegen == "native"
+    return codegen in ["native", "wasm"]
 
 # Fail at analysis, before any action runs, when the worker would compile code
 # other than native.

@@ -10,6 +10,7 @@ without triggering compilation actions.
 
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -52,6 +53,11 @@ def main():
         required=False, # True,
         type=Path,
         help="Output path of the abi file to create.",
+    )
+    parser.add_argument(
+        "--abi-hash-from-show-iface",
+        action="store_true",
+        help="Read the ABI hash from --show-iface, for a GHC without --show-iface-abi-hash.",
     )
     parser.add_argument(
         "--bin-path",
@@ -107,7 +113,7 @@ def main():
     if returncode != 0:
         return returncode
 
-    recompute_abi_hash(args.ghc, args.abi_out)
+    recompute_abi_hash(args.ghc, args.abi_out, args.abi_hash_from_show_iface)
 
     if args.buck2_dep:
         # write an empty dep file, to signal that all tagged files are unused
@@ -137,16 +143,31 @@ def main():
     return 0
 
 
-def recompute_abi_hash(ghc, abi_out):
-    """Call ghc on the hi file and write the ABI hash to abi_out."""
+def recompute_abi_hash(ghc, abi_out, from_show_iface=False):
+    """Call ghc on the hi file and write the ABI hash to abi_out.
+
+    A stock GHC has no `--show-iface-abi-hash`: with `from_show_iface`, the
+    hash is the `ABI hash:` line of `--show-iface`.
+    """
     if abi_out:
         hi_file = abi_out.with_suffix("")
 
-        cmd = [ghc, "-v0", "-package-env=-", "--show-iface-abi-hash", hi_file]
-
-        hash = subprocess.check_output(cmd, text=True).split(maxsplit=1)[0]
+        if from_show_iface:
+            cmd = [ghc, "-v0", "-package-env=-", "--show-iface", hi_file]
+            hash = abi_hash_from_show_iface(subprocess.check_output(cmd, text=True))
+        else:
+            cmd = [ghc, "-v0", "-package-env=-", "--show-iface-abi-hash", hi_file]
+            hash = subprocess.check_output(cmd, text=True).split(maxsplit=1)[0]
 
         abi_out.write_text(hash)
+
+
+def abi_hash_from_show_iface(iface: str) -> str:
+    """The one `ABI hash:` of `--show-iface` output."""
+    hashes = re.findall(r"^\s*ABI hash: ([0-9a-f]{32})\s*$", iface, re.MULTILINE)
+    if len(hashes) != 1:
+        raise ValueError("expected exactly one ABI hash in --show-iface output")
+    return hashes[0]
 
 
 if __name__ == "__main__":

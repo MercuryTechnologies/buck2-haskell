@@ -441,6 +441,9 @@ def target_metadata(
     link_suffix = "-" + link_style.value
     md_file = ctx.actions.declare_output(ctx.label.name + link_suffix + prof_suffix + ".md.json")
     md_gen = ctx.attrs._generate_target_metadata[RunInfo]
+    if not ctx.attrs._haskell_toolchain[HaskellToolchainInfo].dep_json:
+        # A stock GHC: the module graph from `ghc -M` and `ghc-pkg dump`.
+        md_gen = ctx.attrs._generate_target_metadata_stock[RunInfo]
 
     libprefix = repr(ctx.label.path).replace("//", "_").replace("/", "_")
 
@@ -964,6 +967,8 @@ def _compile_module(
 
     # These arguments for `ghc_wrapper`/the worker can be passed in a response file.
     wrapper_args_for_file = _shared_wrapper_args(tagged_dep_file, module, outputs)
+    if not haskell_toolchain.show_iface_abi_hash:
+        wrapper_args_for_file.add("--abi-hash-from-show-iface")
 
     # These compiler arguments can be passed in a response file.
     compile_args_for_file = cmd_args(common_args.args_for_file, hidden = aux_deps or [])
@@ -1183,7 +1188,7 @@ def compile_args_for_non_incr(
         args.add("-fprefer-byte-code")
 
         # -fpackage-db-byte-code only needed for mercury-ghc 9.10
-        if haskell_toolchain.compiler_major_version.startswith("9.10."):
+        if haskell_toolchain.package_db_byte_code and haskell_toolchain.compiler_major_version.startswith("9.10."):
             args.add("-fpackage-db-byte-code")
     args.add("-j")
 

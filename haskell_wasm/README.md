@@ -1,4 +1,4 @@
-# Stock-GHC/Wasm Compatibility Shim
+# GHC's WebAssembly Backend
 
 This opt-in proof of concept lets `haskell_binary` use the GHC 9.10
 `wasm32-wasi` bindist from the pinned `ghc-wasm-meta` flake. The native Mercury
@@ -17,29 +17,22 @@ The compiler bindist invokes its own WASI SDK tools. `toolchains//:wasi_sdk`
 also exposes clang, wasm-ld, and LLVM binutils. Wasmtime comes from the same
 pinned flake, which the toolchains cell provides.
 
-## Why a Shim?
+## A Stock GHC
 
-The pinned external `buck2-haskell` rules assume Mercury's patched compiler:
+The rules assumed Mercury's patched compiler. They now ask the toolchain
+instead: `wasm_haskell_toolchain` says `codegen = "wasm"` and turns off three
+capabilities of Mercury's GHC (see `toolchain.bzl`):
 
-- `compiler.py` removes exactly `-fpackage-db-byte-code`, including in response
-  files. Other unknown options are left to GHC to reject. It also normalizes
-  the wasm driver's `.wasm` suffix to Buck's declared executable output path.
-- `metadata.py` replaces the `_generate_target_metadata` hook. It translates
-  stock GHC's real `-M` dependencies and matching package DB into the metadata
-  schema the rules consume, rather than using Mercury's `-dep-json` extension.
-- `--show-iface-abi-hash` is implemented using stock GHC's `--show-iface` ABI
-  hash, matching Mercury GHC's output byte for byte (32 hex digits and two
-  newlines). Missing or ambiguous hashes fail. Persistent workers are disabled
-  because they embed the native GHC API.
+- `dep_json`: the metadata step runs `tools/generate_target_metadata_stock.py`,
+  which translates stock GHC's `-M` dependencies and `ghc-pkg dump` into the
+  metadata the rules read, rather than Mercury's `-dep-json`.
+- `show_iface_abi_hash`: `tools/ghc_wrapper.py` reads the ABI hash from the
+  `ABI hash:` line of `--show-iface`.
+- `package_db_byte_code`: no `-fpackage-db-byte-code`; a wasm compile has no
+  bytecode anyway (see `codegen.bzl`).
 
-No external cell is edited or repointed. A proper upstream solution would add
-compiler capability flags and supported stock-GHC metadata/ABI backends to
-`buck2-haskell`, allowing this compatibility shim to be removed.
-
-The nonincremental path in the pinned rules is broken: `compile.bzl:1840`
-indexes the `DynamicCompileResultInfo` provider as `module_tsets[module_name]`
-instead of `module_tsets.modules[module_name]`. Fixing that line is a separate
-DUX/upstream follow-up; this proof of concept uses the working incremental path.
+The compiler is GHC itself, without a wrapper. The persistent worker embeds the
+native GHC API, and the toolchain check refuses it for `wasm`.
 
 ## Boundaries
 
@@ -58,17 +51,16 @@ DUX/upstream follow-up; this proof of concept uses the working incremental path.
 - Verified host: x86_64 Linux. Other upstream bindist hosts are not locally
   verified.
 
-See [puhoy](../examples/puhoy/README.md) for build/run commands.
+See [puhoy](../examples/puhoy/README.md) for build/run commands. Linking a
+wasm module through the rules is #74's work.
 
 ## Tests
 
 ```sh
-buck2 test buck2-haskell//haskell_wasm:compiler_test buck2-haskell//haskell_wasm:metadata_test
+buck2 test buck2-haskell//tools:ghc_wrapper_test buck2-haskell//tools:generate_target_metadata_stock_test
 ```
 
-These include real wasm-GHC metadata, linking, and ABI tests, plus a byte-for-byte
-comparison with native Mercury GHC's ABI-hash mode. Buck supplies both compilers;
-no separately installed Python packages or GHC are required.
+The metadata test runs the wasm GHC's real `-M` and `ghc-pkg`.
 
 Follow-ups: upstream capabilities, cross-compiled Hackage dependencies and
 first-party libraries, TH/GHCi/worker support, and macOS/ARM host validation.
