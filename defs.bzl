@@ -529,6 +529,12 @@ haskell_library = rule(
                 compiler provides. The package conf lists them among its
                 exposed modules, so that GHC finds them.
             """),
+            "hidden_modules": attrs.list(attrs.string(), default = [], doc = """
+                Modules of the library that it does not expose, as Cabal's
+                other-modules: template-haskell's vendored filepath modules in
+                9.10, which would otherwise clash with filepath's own. The
+                package conf lists them as hidden-modules.
+            """),
             "reexported_modules": attrs.dict(attrs.string(), attrs.string(), default = {}, doc = """
                 Modules of other packages that the library exposes under
                 names of its own, as Cabal's reexported-modules: each name

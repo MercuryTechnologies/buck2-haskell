@@ -454,6 +454,7 @@ _WritePackageConfOptions = record(
     strip_prefix = list[str],
     reexported_modules = dict[str, str],
     virtual_modules = list[str],
+    hidden_modules = list[str],
     version = str,
     haskell_toolchain = HaskellToolchainInfo,
     registerer = RunInfo,
@@ -479,7 +480,7 @@ def _write_package_conf_impl(
     modules = [
         module
         for module in md_modules(md)
-        if not module.endswith("-boot")
+        if not module.endswith("-boot") and module not in arg.hidden_modules
     ]
 
     # XXX use a single import dir when this package db is used for resolving dependencies with ghc -M,
@@ -511,6 +512,7 @@ def _write_package_conf_impl(
             "{} from {}".format(name, orig)
             for name, orig in arg.reexported_modules.items()
         ]),
+        "hidden-modules: " + ", ".join(arg.hidden_modules),
         "import-dirs:" + ", ".join(import_dirs),
     )
 
@@ -659,6 +661,7 @@ def _make_package(
         strip_prefix = ctx.attrs.strip_prefix,
         reexported_modules = ctx.attrs.reexported_modules,
         virtual_modules = ctx.attrs.virtual_modules,
+        hidden_modules = ctx.attrs.hidden_modules,
         version = ctx.attrs.version,
         haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo],
         registerer = ctx.attrs._ghc_pkg_registerer[RunInfo],
