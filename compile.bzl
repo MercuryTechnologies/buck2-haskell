@@ -710,6 +710,25 @@ def _common_compile_wrapper_args(
 
     return args
 
+def _add_virtual_module_deps(
+        package_deps: dict[str, dict[str, list[str]]],
+        direct_deps: list[HaskellLibraryInfo]) -> dict[str, dict[str, list[str]]]:
+    """Adds to each module's packages the direct dependencies that have
+    virtual modules.
+
+    GHC names no package for an import of a virtual module, such as
+    GHC.Prim of ghc-prim before 9.12, as it has no interface to find. Which
+    module imports one is not known, so every module gets the package, as
+    Cabal gives every module all the dependencies.
+    """
+    virtual = [lib.name for lib in direct_deps if lib.virtual_modules]
+    if not virtual:
+        return package_deps
+    return {
+        modname: packages | {dep: [] for dep in virtual if dep not in packages}
+        for modname, packages in package_deps.items()
+    }
+
 def _add_reexporting_deps(
         package_deps: dict[str, dict[str, list[str]]],
         direct_deps: list[HaskellLibraryInfo]) -> dict[str, dict[str, list[str]]]:
@@ -1385,6 +1404,7 @@ def _dynamic_do_compile_impl(
     module_map = md_module_mapping(md)
     module_graph, package_deps = md_dependencies(md, arg.pkgname)
     package_deps = _add_reexporting_deps(package_deps, arg.haskell_direct_deps_lib_infos)
+    package_deps = _add_virtual_module_deps(package_deps, arg.haskell_direct_deps_lib_infos)
 
     mapped_modules = {module_map.get(k, k): v for k, v in arg.modules.items()}
 

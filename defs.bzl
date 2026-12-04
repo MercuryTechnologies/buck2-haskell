@@ -523,6 +523,12 @@ haskell_library = rule(
                 objects of a package's C and Cmm sources. Static link styles
                 only: a shared library would need objects of its own.
             """),
+            "virtual_modules": attrs.list(attrs.string(), default = [], doc = """
+                Modules the library exposes with no source, as Cabal's
+                virtual-modules: GHC.Prim of ghc-prim before 9.12, which the
+                compiler provides. The package conf lists them among its
+                exposed modules, so that GHC finds them.
+            """),
             "reexported_modules": attrs.dict(attrs.string(), attrs.string(), default = {}, doc = """
                 Modules of other packages that the library exposes under
                 names of its own, as Cabal's reexported-modules: each name

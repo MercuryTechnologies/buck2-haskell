@@ -453,6 +453,7 @@ _WritePackageConfOptions = record(
     srcs = list[typing.Any],
     strip_prefix = list[str],
     reexported_modules = dict[str, str],
+    virtual_modules = list[str],
     version = str,
     haskell_toolchain = HaskellToolchainInfo,
     registerer = RunInfo,
@@ -506,7 +507,7 @@ def _write_package_conf_impl(
         "id: " + arg.pkgname,
         "key: " + arg.pkgname,
         "exposed: False",
-        "exposed-modules: " + ", ".join(modules + [
+        "exposed-modules: " + ", ".join(modules + arg.virtual_modules + [
             "{} from {}".format(name, orig)
             for name, orig in arg.reexported_modules.items()
         ]),
@@ -657,6 +658,7 @@ def _make_package(
         srcs = ctx.attrs.srcs,
         strip_prefix = ctx.attrs.strip_prefix,
         reexported_modules = ctx.attrs.reexported_modules,
+        virtual_modules = ctx.attrs.virtual_modules,
         version = ctx.attrs.version,
         haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo],
         registerer = ctx.attrs._ghc_pkg_registerer[RunInfo],
@@ -1120,6 +1122,7 @@ def _build_haskell_lib(
         is_prebuilt = False,
         profiling_enabled = enable_profiling,
         reexported_modules = ctx.attrs.reexported_modules,
+        virtual_modules = ctx.attrs.virtual_modules,
         wired_in = ctx.attrs.wired_in,
         toolchain_dependencies = toolchain_libs_full,
         md_file = md_file,
