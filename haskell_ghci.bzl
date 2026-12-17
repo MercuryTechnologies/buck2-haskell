@@ -866,7 +866,7 @@ def haskell_ghci_impl(ctx: AnalysisContext) -> list[Provider]:
 
     haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo]
 
-    ghci_bin = ctx.actions.declare_output(ctx.attrs.name + ".bin/ghci")
+    ghci_bin = ctx.actions.declare_output(ctx.label.name + ".bin/ghci")
     _symlink_ghci_binary(ctx, ghci_bin, haskell_toolchain)
     preload_deps_info = _build_preload_deps_root(ctx, haskell_toolchain)
 
@@ -1332,7 +1332,7 @@ def haskell_ghci_global_impl(ctx: AnalysisContext) -> list[Provider]:
     start_ghci_file = ctx.actions.declare_output("start.ghci")
     _write_global_start_ghci(ctx, start_ghci_file)
 
-    ghci_bin = ctx.actions.declare_output(ctx.attrs.name + ".bin/ghci")
+    ghci_bin = ctx.actions.declare_output(ctx.label.name + ".bin/ghci")
     _symlink_ghci_binary(ctx, ghci_bin, haskell_toolchain)
 
     preload_deps_info = _build_preload_deps_root(ctx, haskell_toolchain)
