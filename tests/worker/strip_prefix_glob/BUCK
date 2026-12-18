@@ -52,7 +52,7 @@ haskell_test(
     name = "test_ghci",
     srcs = ["//tests/harness:ghci_test_src"],
     args = [
-        "buck2-haskell//tests/no-worker/build_tests/strip_prefix_glob:ghci",
+        "buck2-haskell//tests/worker/strip_prefix_glob:ghci",
         "Goodbye, after: Hello from Stripped.Lib",
         "--",
         "-e",

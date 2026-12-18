@@ -55,7 +55,7 @@ haskell_test(
     name = "test_ghci",
     srcs = ["//tests/harness:ghci_test_src"],
     args = [
-        "buck2-haskell//tests/no-worker/build_tests/module_prefix_deep/Acme/Foo/Bar:ghci",
+        "buck2-haskell//tests/worker/module_prefix_deep/Acme/Foo/Bar:ghci",
         "Goodbye, after: Hello from Acme.Foo.Bar.Lib",
         "--",
         "-e",
