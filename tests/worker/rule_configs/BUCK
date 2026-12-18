@@ -185,35 +185,91 @@ haskell_ghci(
     _worker = "toolchains//:persistent_worker",
 )
 
-genrule(
-    name = "test_ghci.sh",
-    srcs = [
-        "test_ghci.sh.tpl",
-    ],
-    out = "test_ghci.sh",
-    cmd = """
-        sed -e 's|%GhciPluginTest.hs%|$(location //tests/worker/plugins:GhciPluginTest.hs)|g' -e 's|%GhciOrderTest.hs%|$(location //tests/worker/plugins:GhciOrderTest.hs)|g' test_ghci.sh.tpl >> $OUT
-        chmod +x $OUT
-""",
-    executable = True,
-)
+# The GHCi tests run each GHCi target with buck2 from the project root, and
+# look for a line in its output. See //tests/harness:GhciTest.hs.
 
-# sh_test runs the ghci target via buck2 run and verifies Lib.greeting.
-sh_test(
+# ghci_lib loads :lib, and Lib.greeting is in scope.
+haskell_test(
     name = "test_ghci",
-    test = ":test_ghci.sh",
-    labels = ["buck2_run_from_project_root"],
-    # These sources are loaded by path inside GHCi during the test.
-    # They must be listed as deps so they are materialized at test time
-    # (deferred materialization won't materialize them otherwise).
-    deps = [
-        "//tests/worker/plugins:GhciPluginTest.hs",
-        "//tests/worker/plugins:GhciOrderTest.hs",
+    srcs = ["//tests/harness:ghci_test_src"],
+    args = [
+        "buck2-haskell//tests/worker/rule_configs:ghci_lib",
+        "Hello from Lib",
+        "--",
+        "-e",
+        ":set -v0",
+        "-e",
+        "putStrLn Lib.greeting",
     ],
+    labels = ["buck2_run_from_project_root"],
     env = {
         "GHC_VERSION_MODIFIER": select({
             "root//constraints/ghc:ghc_version[ghc910]": "ghc910",
             "root//constraints/ghc:ghc_version[ghc914]": "ghc914",
         }),
     },
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    _worker = "toolchains//:persistent_worker",
+)
+
+# real_plugin replaces every string literal with "plugin_ok", in GHCi too.
+haskell_test(
+    name = "test_ghci_real_plugin",
+    srcs = ["//tests/harness:ghci_test_src"],
+    args = [
+        "buck2-haskell//tests/worker/plugins:ghci_real_plugin",
+        "plugin_ok",
+        "--",
+        "-e",
+        ":set -v0",
+        "-e",
+        ":load buck2-haskell/tests/worker/plugins/ghci_src/GhciPluginTest.hs",
+        "-e",
+        "putStrLn testGreeting",
+    ],
+    labels = ["buck2_run_from_project_root"],
+    env = {
+        "GHC_VERSION_MODIFIER": select({
+            "root//constraints/ghc:ghc_version[ghc910]": "ghc910",
+            "root//constraints/ghc:ghc_version[ghc914]": "ghc914",
+        }),
+    },
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    _worker = "toolchains//:persistent_worker",
+)
+
+# order_plugin fails the load unless its plugin_opts arrive as
+# ["alpha", "beta", "gamma"].
+haskell_test(
+    name = "test_ghci_order_plugin",
+    srcs = ["//tests/harness:ghci_test_src"],
+    args = [
+        "buck2-haskell//tests/worker/plugins:ghci_order_plugin",
+        "order plugin ok",
+        "--",
+        "-e",
+        ":set -v0",
+        "-e",
+        ":load buck2-haskell/tests/worker/plugins/ghci_src/GhciOrderTest.hs",
+        "-e",
+        "putStrLn hello",
+    ],
+    labels = ["buck2_run_from_project_root"],
+    env = {
+        "GHC_VERSION_MODIFIER": select({
+            "root//constraints/ghc:ghc_version[ghc910]": "ghc910",
+            "root//constraints/ghc:ghc_version[ghc914]": "ghc914",
+        }),
+    },
+    deps = [
+        "//tests:base",
+        "//tests/harness:harness",
+    ],
+    _worker = "toolchains//:persistent_worker",
 )

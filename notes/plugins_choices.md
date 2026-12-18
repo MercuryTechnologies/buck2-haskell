@@ -234,8 +234,7 @@ existing package-DB resolution.
   - `BUCK` — Test targets covering all combinations in the spec
 
 - **`buck2-haskell/tests/build_tests/rule_configs/`** — GHCi test infrastructure:
-  - `test_ghci.sh` — Shell script testing GHCi targets (non-plugin and plugin) via `buck2 run`
-  - `BUCK` — Contains `sh_test` target `test_ghci`
+  - `BUCK` — `haskell_test` targets `test_ghci`, `test_ghci_real_plugin` and `test_ghci_order_plugin`, which run GHCi targets via `buck2 run` with `//tests/harness:GhciTest.hs`
 
 - **`buck2-haskell/expected_failures/`** — Self-contained expected-failure targets:
   - `BUCK` — Targets that are expected to fail at analysis time
