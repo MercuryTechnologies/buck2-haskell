@@ -11,6 +11,4 @@ to test this repository.
 - expected_failures: rule tests expected to fail
 - notes: specifications and design notes for buck2-haskell features
 - examples: examples of using buck2-haskell rules
-    - There is a liquid example that when built shows a verification failure
-      from Liquid Haskell.
 - ...
