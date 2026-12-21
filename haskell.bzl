@@ -1570,6 +1570,9 @@ def _dynamic_link_binary_impl(
         package_args.add(lg.pkgname)
         link_cmd_hidden.append(lg.lib)
 
+    for lg in link_group_tset.traverse():
+        link_cmd_hidden.extend(lg.extra_libs)
+
     # NOTE: If link_haskell_objects_at_once = True, the objects of all modules in the
     # transitive closure of the main module (except for those from haskell_link_group),
     # both from this binary and from its library dependencies, are directly linked at
@@ -2376,6 +2379,7 @@ def make_haskell_link_group(
                 db = db,
                 lib = lib,
                 libraries = hlibinfos,
+                extra_libs = get_extra_lib_info(link_style, direct_extra_libs).extra_libs,
             )
 
             link_group_tsets = actions.tset(

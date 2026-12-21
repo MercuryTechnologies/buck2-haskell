@@ -62,6 +62,8 @@ HaskellLinkGroupInfo = record(
     lib = Artifact,
     # Component libraries
     libraries = list[HaskellLibraryInfo],
+    # Native libraries that the link group's package db references.
+    extra_libs = field(list[Artifact], []),
 )
 
 # Provider for HaskellLinkGroup information
