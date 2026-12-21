@@ -64,6 +64,9 @@ HaskellToolchainInfo = provider(
         "dep_json": provider_field(bool, default = True),
         "show_iface_abi_hash": provider_field(bool, default = True),
         "package_db_byte_code": provider_field(bool, default = True),
+        # Whether the compiler writes bytecode to `.gbc` files (bytecode
+        # artifacts) when it makes bytecode next to object code.
+        "bytecode_artifacts": provider_field(bool, default = False),
         "use_remote_dep_file_cache": provider_field(bool, default = False),
         "worker": provider_field(Dependency | None, default = None),
         "ghc_dir": provider_field(Artifact | None, default = None),

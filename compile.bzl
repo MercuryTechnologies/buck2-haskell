@@ -40,6 +40,7 @@ load(
 load(
     ":compile_common.bzl",
     "ArtifactOutputMap",
+    "bytecode_flags",
     "CommonCompileModuleArgs",
     "CompileResultInfo",
     "CompiledModuleInfo",
@@ -288,7 +289,7 @@ def unit_ghc_args(actions: AnalysisActions, arg: UnitParams) -> cmd_args:
     add_dynamic_too_if_required(codegen, arg.is_worker_execute, arg.link_style, args)
 
     if arg.haskell_toolchain.has_interpreter and has_bytecode(codegen):
-        args.add("-fbyte-code-and-object-code")
+        args.add(bytecode_flags(arg.haskell_toolchain))
 
     osuf, hisuf = object_extensions(codegen, arg.link_style, arg.enable_profiling)
     args.add("-osuf", osuf, "-hisuf", hisuf)
@@ -1189,7 +1190,7 @@ def compile_args_for_non_incr(
 
     codegen = toolchain_codegen(haskell_toolchain)
     if haskell_toolchain.has_interpreter and has_bytecode(codegen):
-        args.add("-fbyte-code-and-object-code")
+        args.add(bytecode_flags(haskell_toolchain))
         args.add("-fprefer-byte-code")
 
         # -fpackage-db-byte-code only needed for mercury-ghc 9.10

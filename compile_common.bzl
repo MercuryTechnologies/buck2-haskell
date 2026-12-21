@@ -131,6 +131,21 @@ HaskellModule = record(
 
 _gbc_enabled = read_root_config("haskell", "gbc", "false").lower() in ["true", "yes", "on"]
 
+def bytecode_flags(haskell_toolchain: HaskellToolchainInfo) -> list[str]:
+    """The flags that make a compile write bytecode next to object code.
+
+    A GHC with bytecode artifacts writes the bytecode to a `.gbc` file
+    instead of keeping the module's Core bindings in its interface. The rules
+    declare no `.gbc` output yet, so such a file would land next to the
+    source and miss the action cache. Unless `haskell.gbc` asks for the
+    files, the compile therefore keeps the Core bindings in the interface,
+    as a GHC without bytecode artifacts does.
+    """
+    flags = ["-fbyte-code-and-object-code"]
+    if haskell_toolchain.bytecode_artifacts and not _gbc_enabled:
+        flags += ["-fno-write-byte-code", "-fwrite-if-simplified-core"]
+    return flags
+
 def add_output_dirs(args: cmd_args, output_dir: cmd_args):
     for dir in ["o", "hi", "hie", "dump"] + (["gbc"] if _gbc_enabled else []):
         args.add("-{}dir".format(dir), output_dir)
