@@ -362,4 +362,5 @@ def check_is_worker_execute(
     is_worker_execute = allow_worker and use_worker
     if is_worker_execute and worker == None:
         fail("Haskell toolchain use_worker and the target allow_worker are set to True, but worker instance is not ready")
+    print(worker)
     return is_worker_execute

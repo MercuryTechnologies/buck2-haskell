@@ -574,8 +574,14 @@ def _dynamic_target_metadata_impl(
         md_args.add("--dep-units-path", transitive_metadata(actions, unit.name, packages_info))
         md_args.add(cmd_args(ghc_args_file, prepend = "--ghc-args", hidden = [output, makefile.as_output()]))
 
+        # Remote persistent workers require all arguments in a response file.
         actions.run(
-            md_args,
+            at_argfile(
+                actions = actions,
+                name = "haskell_metadata_worker_{}.argsfile".format(unit.name),
+                args = md_args,
+                allow_args = True,
+            ),
             category = "haskell_metadata",
             identifier = arg.suffix if arg.suffix else None,
             exe = WorkerRunInfo(worker = arg.worker),
@@ -1507,18 +1513,26 @@ def _compile_module(
             allow_args = True,
         ))
     else:
-        # TODO: Is there a reason we can't use argfiles when using the worker?
         compile_cmd_args.add(wrapper_args_for_file)
         compile_cmd_args.add(compile_args_for_file)
 
     worker_args = {}
+    compile_cmd = cmd_args(common_args.command, compile_cmd_args)
     if worker != None and is_worker_execute:
         worker_args["exe"] = WorkerRunInfo(worker = worker)
 
+    if is_worker_execute:
+        # Remote persistent workers require all arguments in a response file.
+        compile_cmd = at_argfile(
+            actions = actions,
+            name = "{}_{}.worker.argsfile".format(category_prefix, module_name),
+            args = compile_cmd,
+            allow_args = True,
+        )
+
     actions.run(
         cmd_args(
-            common_args.command,
-            compile_cmd_args,
+            compile_cmd,
             hidden = [
                 abi_tag.tag_artifacts(dependency_modules.project_as_args("interfaces")),
                 abi_hash_inputs,
