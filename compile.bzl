@@ -497,9 +497,21 @@ MetadataParams = record(
     linker_info = field(typing.Any),
 )
 
+# Like `argfile`, but can write to a pre-declared output; `argfile` only accepts a name or an `Artifact`.
+def _metadata_argfile(
+        *,
+        actions: AnalysisActions,
+        name: str,
+        out: None | OutputArtifact,
+        args: cmd_args) -> cmd_args:
+    args_file, _ = actions.write(out if out != None else name, args, allow_args = True, with_inputs = True)
+    return cmd_args(args_file, hidden = args)
+
 def _dynamic_target_metadata_impl(
         actions: AnalysisActions,
         output: OutputArtifact,
+        buck_args_out: None | OutputArtifact,
+        ghc_args_out: None | OutputArtifact,
         arg: MetadataParams,
         pkg_deps: None | ResolvedDynamicValue) -> list[Provider]:
     munit = arg.unit
@@ -533,11 +545,11 @@ def _dynamic_target_metadata_impl(
 
     (ghc_args, buck2_args) = metadata_unit_args(actions, munit, packages_info, output)
 
-    buck_args_file = argfile(
+    buck_args_file = _metadata_argfile(
         actions = actions,
         name = "haskell_metadata_buck2_{}.args".format(unit.name),
+        out = buck_args_out,
         args = buck2_args,
-        allow_args = True,
     )
 
     # XXX currently the remote persisten worker adapter does not work locally
@@ -549,11 +561,11 @@ def _dynamic_target_metadata_impl(
         ghc_args.add("-dep-makefile", cmd_args(makefile, ignore_artifacts = True))
         ghc_args.add(cmd_args(arg.sources))
 
-    ghc_args_file = argfile(
+    ghc_args_file = _metadata_argfile(
         actions = actions,
         name = "haskell_metadata_ghc_{}.args".format(unit.name),
+        out = ghc_args_out,
         args = ghc_args,
-        allow_args = True,
     )
 
     # XXX currently the remote persisten worker adapter does not work locally
@@ -633,6 +645,8 @@ _dynamic_target_metadata = dynamic_actions(
     impl = _dynamic_target_metadata_impl,
     attrs = {
         "output": dynattrs.output(),
+        "buck_args_out": dynattrs.option(dynattrs.output()),
+        "ghc_args_out": dynattrs.option(dynattrs.output()),
         "arg": dynattrs.value(MetadataParams),
         "pkg_deps": dynattrs.option(dynattrs.dynamic_value()),
     },
@@ -682,9 +696,20 @@ def target_metadata(
     #
     # (module X.Y.Z must be defined in a file at X/Y/Z.hs)
 
+    # The worker reads these argument files at compile time using the paths recorded in the metadata, so
+    # they have to be declared here and attached to `md_file` to become inputs of the compile actions.
+    worker_md_args = []
+    if is_worker_execute:
+        worker_md_args = [
+            ctx.actions.declare_output("haskell_metadata_buck2_{}{}{}.args".format(pkgname, link_suffix, prof_suffix)),
+            ctx.actions.declare_output("haskell_metadata_ghc_{}{}{}.args".format(pkgname, link_suffix, prof_suffix)),
+        ]
+
     ctx.actions.dynamic_output_new(_dynamic_target_metadata(
         pkg_deps = haskell_toolchain.packages.dynamic if haskell_toolchain.packages else None,
         output = md_file.as_output(),
+        buck_args_out = worker_md_args[0].as_output() if worker_md_args else None,
+        ghc_args_out = worker_md_args[1].as_output() if worker_md_args else None,
         arg = MetadataParams(
             unit = MetadataUnitParams(
                 unit = UnitParams(
@@ -719,7 +744,7 @@ def target_metadata(
         ),
     ))
 
-    return md_file.with_associated_artifacts([src for src in sources if not src.is_source])
+    return md_file.with_associated_artifacts([src for src in sources if not src.is_source] + worker_md_args)
 
 # List of a unit's modules for the persistent worker's metadata calculation.
 def target_skeleton(ctx: AnalysisContext, sources: list[Artifact]) -> Artifact:
