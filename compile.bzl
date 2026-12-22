@@ -540,7 +540,8 @@ def _dynamic_target_metadata_impl(
         allow_args = True,
     )
 
-    if is_worker_execute:
+    # XXX currently the remote persisten worker adapter does not work locally
+    if False and is_worker_execute:
         makefile = actions.declare_output(unit.name + ".depends.make")
 
         ghc_args.add("-include-pkg-deps")
@@ -555,7 +556,8 @@ def _dynamic_target_metadata_impl(
         allow_args = True,
     )
 
-    if is_worker_execute:
+    # XXX currently the remote persisten worker adapter does not work locally
+    if False: # and is_worker_execute:
         md_args = cmd_args()
         md_args.add("-M")
         md_args.add("--ghc-dir", haskell_toolchain.ghc_dir)
@@ -582,7 +584,7 @@ def _dynamic_target_metadata_impl(
                 args = md_args,
                 allow_args = True,
             ),
-            category = "haskell_metadata",
+            category = "haskell_metadatax",
             identifier = arg.suffix if arg.suffix else None,
             exe = WorkerRunInfo(worker = arg.worker),
             allow_cache_upload = arg.allow_cache_upload,
@@ -619,7 +621,7 @@ def _dynamic_target_metadata_impl(
 
         actions.run(
             md_args_outer,
-            category = "haskell_metadata",
+            category = "haskell_metadataa",
             identifier = arg.suffix if arg.suffix else None,
             allow_cache_upload = arg.allow_cache_upload,
             local_only = True,  # XXX only use local execution for now
@@ -1518,8 +1520,14 @@ def _compile_module(
 
     worker_args = {}
     compile_cmd = cmd_args(common_args.command, compile_cmd_args)
+    hidden_worker_deps = []
     if worker != None and is_worker_execute:
         worker_args["exe"] = WorkerRunInfo(worker = worker)
+
+        # The worker executable must be an input of the action itself: a remote
+        # persistent worker is started by the executor from the action's input
+        # tree, so it cannot rely on the local worker setup.
+        hidden_worker_deps.append(worker.exe)
 
     if is_worker_execute:
         # Remote persistent workers require all arguments in a response file.
@@ -1536,7 +1544,7 @@ def _compile_module(
             hidden = [
                 abi_tag.tag_artifacts(dependency_modules.project_as_args("interfaces")),
                 abi_hash_inputs,
-            ] + hidden_toolchain_deps,
+            ] + hidden_toolchain_deps + hidden_worker_deps,
         ),
         category = "haskell_compile_" + artifact_suffix.replace("-", "_"),
         identifier = module_name,
