@@ -22,6 +22,8 @@ cases =
     Case "buck2-haskell//expected_failures:err_bad_deps" "HaskellLibraryProvider"
   , -- per_module_plugins need incremental builds.
     Case "buck2-haskell//expected_failures:err_per_module_plugins_non_incremental" "Per-module plugins require incremental"
+  , -- ghc-pkg needs a letter in each component of a package name.
+    Case "buck2-haskell//expected_failures:err_package_name_V1_2" "ghc-pkg does not accept this library's package name"
   ]
 
 -- | Build the target, and say whether it failed as expected.

@@ -413,6 +413,25 @@ def make_haskell_names_from_label(
         libname = "HS" + pkgname
     return (pkgname, libname)
 
+# Fail if ghc-pkg would refuse to register a library as `pkgname`. Without this,
+# such a library builds until something needs its package database.
+#
+# Cabal's grammar asks for a letter in each hyphen-separated component:
+# https://cabal.readthedocs.io/en/stable/cabal-package-description-file.html#pkg-field-name
+def validate_haskell_package_name(label: Label, pkgname: str) -> None:
+    for component in pkgname.split("-"):
+        if not component.isalnum() or component.isdigit():
+            fail(
+                ("{}: ghc-pkg does not accept this library's package name `{}`, because of the component `{}`. " +
+                 "Each component between hyphens must be letters and digits, with at least one letter. " +
+                 "The name comes from the label, with `/`, `_` and `.` turned into `-`, " +
+                 "so rename the target or its directory, for example from `V1_2` to `V1p2`.").format(
+                    label.raw_target(),
+                    pkgname,
+                    component,
+                ),
+            )
+
 # the main attr is decomposed into (module name, function name)
 def decompose_main(main: str) -> (str, str | None):
     head, _dot, tail = main.rpartition(".")

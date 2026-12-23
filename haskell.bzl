@@ -134,6 +134,7 @@ load(
     "md_modules",
     "output_extensions",
     "src_to_module_name",
+    "validate_haskell_package_name",
 )
 
 HaskellIndexingTSet = transitive_set()
@@ -1191,6 +1192,7 @@ def haskell_library_impl(ctx: AnalysisContext) -> list[Provider]:
         ctx.label,
         ctx.attrs.use_same_package_name,
     )
+    validate_haskell_package_name(ctx.label, pkgname)
 
     haskell_toolchain = ctx.attrs._haskell_toolchain[HaskellToolchainInfo]
 

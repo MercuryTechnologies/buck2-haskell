@@ -65,3 +65,11 @@ haskell_library(
     deps = [":base"],
     allow_worker = False,
 )
+
+# --- Error: a package name that ghc-pkg does not accept --------------------------
+haskell_library(
+    name = "err_package_name_V1_2",
+    srcs = ["Lib.hs"],
+    deps = [":base"],
+    allow_worker = False,
+)
