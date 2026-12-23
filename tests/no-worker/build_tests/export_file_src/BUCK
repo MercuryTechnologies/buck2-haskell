@@ -52,6 +52,13 @@ haskell_ghci_global(
     deps = [":lib"],
 )
 
+# Root.hs for the GHCi script: $(location) names it wherever the cell is.
+export_file(
+    name = "Root.hs",
+    src = "src/Root.hs",
+    mode = "reference",
+)
+
 # Runs the GHCi target with buck2 from the project root, and looks for a line
 # in its output. See //tests/harness:GhciTest.hs.
 haskell_test(
@@ -61,7 +68,7 @@ haskell_test(
         "buck2-haskell//tests/no-worker/build_tests/export_file_src:ghci",
         "Rooted, after: Hello from Exported.Leaf",
         "--stdin",
-        ":load buck2-haskell/tests/no-worker/build_tests/export_file_src/src/Root.hs\nputStrLn rooted\n:quit\n",
+        ":load $(location :Root.hs)\nputStrLn rooted\n:quit\n",
         "--",
         "-v0",
     ],
